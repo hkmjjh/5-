@@ -1,0 +1,3036 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>나는 SOAP 검열관이다 - QI 기록 교육 시뮬레이터</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts: Noto Sans KR -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700;900&display=swap" rel="stylesheet">
+    <!-- html2canvas for certificate export -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    
+    <style>
+        body, html {
+            height: 100vh;
+            overflow: hidden;
+            font-family: 'Noto Sans KR', sans-serif;
+            background-color: #0b0f19;
+            color: #f1f5f9;
+        }
+        /* EMR 차트 질감 종이 */
+        .emr-paper {
+            background-color: #ffffff;
+            color: #1e293b;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
+            background-image: radial-gradient(#e2e8f0 1.2px, transparent 0);
+            background-size: 16px 16px;
+        }
+        .emr-grid {
+            border: 1px solid #cbd5e1;
+        }
+        .emr-grid th, .emr-grid td {
+            border: 1px solid #cbd5e1;
+            padding: 6px 10px;
+            font-size: 0.8rem;
+        }
+        /* 도장 쾅! 회전 및 축소 낙하 애니메이션 */
+        @keyframes stamp-slam {
+            0% {
+                transform: scale(5) rotate(-45deg);
+                opacity: 0;
+            }
+            45% {
+                transform: scale(0.85) rotate(-15deg);
+                opacity: 0.9;
+            }
+            100% {
+                transform: scale(1) rotate(-10deg);
+                opacity: 0.95;
+            }
+        }
+        .stamp-active {
+            animation: stamp-slam 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+        /* 데스크 흔들림 */
+        @keyframes desk-shake {
+            0%, 100% { transform: translate(0, 0) rotate(0deg); }
+            25% { transform: translate(-3px, 3px) rotate(-0.3deg); }
+            75% { transform: translate(3px, -3px) rotate(0.3deg); }
+        }
+        .shake-active {
+            animation: desk-shake 0.12s ease-in-out 2;
+        }
+        /* 커스텀 얇은 스크롤 */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #111827;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #374151;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #4b5563;
+        }
+
+        /* 모바일 세로 배치 금지 및 강제 2단 비율 유지 */
+        .workspace-row {
+            display: flex !important;
+            flex-direction: row !important;
+        }
+
+        @media (max-width: 640px) {
+            #screen-game {
+                font-size: 11px !important;
+            }
+            .text-xs { font-size: 8px !important; }
+            .text-sm { font-size: 10px !important; }
+            .text-base, .text-md { font-size: 11px !important; }
+            .text-lg { font-size: 12px !important; }
+            .text-xl { font-size: 13px !important; }
+            .p-6 { padding: 0.75rem !important; }
+            .p-5 { padding: 0.5rem !important; }
+            .p-4 { padding: 0.5rem !important; }
+            .p-3 { padding: 0.25rem !important; }
+            .p-3.5 { padding: 0.35rem !important; }
+            .p-2.5 { padding: 0.25rem !important; }
+            .space-y-4 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.5rem !important; }
+            .space-y-3 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.35rem !important; }
+            .emr-paper { background-size: 12px 12px !important; }
+            .emr-grid th, .emr-grid td { padding: 4px 6px !important; font-size: 9px !important; }
+            #stamp > div { transform: scale(0.65) rotate(-10deg) !important; }
+            button { padding: 0.5rem 0.75rem !important; font-size: 10px !important; }
+        }
+    </style>
+</head>
+<body class="h-screen flex flex-col justify-between overflow-hidden">
+
+    <!-- [1] 상단 고정 영역 (한 줄 콤팩트 라인) -->
+    <header class="bg-slate-900 border-b border-slate-800 py-3 px-6 shrink-0 z-40 shadow-md">
+        <div class="max-w-full mx-auto flex flex-wrap justify-between items-center gap-4">
+            <div class="flex items-center space-x-3">
+                <div class="bg-blue-600 p-2 rounded-lg flex items-center justify-center text-white shadow-md">
+                    <i class="fa-solid fa-user-shield text-base"></i>
+                </div>
+                <div>
+                    <h1 class="text-sm font-black tracking-tight text-white flex items-center gap-1.5">
+                        나는 SOAP 검열관이다 <span class="text-[10px] bg-emerald-500/20 text-emerald-400 px-2 py-0.2 rounded-full border border-emerald-500/30">QI Audit Pro</span>
+                    </h1>
+                </div>
+            </div>
+            
+            <!-- 실시간 요약 메타정보 바 -->
+            <div class="flex items-center space-x-6 text-xs text-slate-300">
+                <div class="flex items-center gap-1.5">
+                    <span class="text-slate-500">진행도:</span>
+                    <span id="stage-badge" class="px-2 py-0.5 bg-blue-500/20 text-blue-400 border border-blue-500/30 font-bold rounded">STAGE 1</span>
+                    <span id="stage-progress-text" class="font-bold text-white">1/5</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <span class="text-slate-500">점수:</span>
+                    <span class="font-bold text-cyan-400" id="total-accum-score">0</span>
+                    <span class="text-slate-600">/ 25</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <span class="text-slate-500">오답:</span>
+                    <span class="font-bold text-rose-400" id="wrong-count-display">0</span>
+                    <span class="text-slate-600">건</span>
+                </div>
+            </div>
+
+            <div class="flex items-center space-x-3">
+                <span id="user-display-name" class="text-xs font-semibold text-slate-300 hidden">
+                    <i class="fa-solid fa-id-badge text-blue-400 mr-1"></i><span class="name-placeholder">검열관</span>님
+                </span>
+                
+                <!-- 이전 이수증 조회 버튼 -->
+                <button id="btn-history" onclick="openHistoryModal()" class="text-[10px] text-slate-300 hover:text-white transition flex items-center gap-1 bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 rounded border border-slate-700 hidden">
+                    <i class="fa-solid fa-folder-open"></i> 이전 이수증 조회
+                </button>
+
+                <!-- 로그아웃 버튼 -->
+                <button id="btn-logout" onclick="logout()" class="text-[10px] text-slate-400 hover:text-rose-400 transition flex items-center gap-1 bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 rounded border border-slate-700 hidden">
+                    <i class="fa-solid fa-right-from-bracket"></i> 로그아웃
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- [2] 중앙 메인 플레이 영역 (EMR 분할 데스크) -->
+    <main class="flex-grow min-h-0 flex items-center justify-center p-3 relative bg-slate-950">
+        
+        <!-- [0] 오프닝 및 등록 화면 (중앙 팝업식) -->
+        <section id="screen-intro" class="w-full max-w-lg bg-slate-900 border border-slate-800 p-8 rounded-2xl shadow-2xl space-y-5 text-center z-20">
+            <div class="space-y-2">
+                <div class="w-16 h-16 bg-gradient-to-tr from-blue-600 to-cyan-500 rounded-2xl flex items-center justify-center mx-auto shadow-lg shadow-blue-500/20 mb-2">
+                    <i class="fa-solid fa-stamp text-3xl text-white"></i>
+                </div>
+                <h2 class="text-2xl font-black text-white tracking-tight">원내 의무기록 감사 데스크</h2>
+                <p class="text-slate-400 text-xs">신규 간호진들의 불충분하거나 안전 수칙에 위배되는 SOAP 기록들을 검열하여 원내 기록 방어력 및 환자 안전성을 보호하십시오.</p>
+            </div>
+
+            <!-- 미니 로드맵 -->
+            <div class="bg-slate-950/60 p-3.5 rounded-xl border border-slate-800/80 text-left text-[11px] text-slate-300 space-y-1.5">
+                <p>• <strong>1단계 (판정):</strong> SOAP 전체 기록 확인 후 통과/보류 도장 투하 (5문제)</p>
+                <p>• <strong>2단계 (단일):</strong> 12대 오류 결함 지표 중 지배적인 1개 검출 (10문제)</p>
+                <p>• <strong>3단계 (복합):</strong> 얽혀 있는 고난도 복합 장애 요인 2개 검거 (10문제)</p>
+                <p>• <strong>4단계 (복습):</strong> 전 단계 감사 중 누락시켰던 오답들을 복합 재조사</p>
+            </div>
+
+            <div class="space-y-4 text-left">
+                <div>
+                    <label for="input-username" class="block text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-1.5">감사관 성명 또는 고유 사번</label>
+                    <div class="relative">
+                        <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-500">
+                            <i class="fa-solid fa-hospital-user text-xs"></i>
+                        </span>
+                        <input type="text" id="input-username" class="w-full pl-8 pr-4 py-2 bg-slate-950 border border-slate-800 rounded-lg focus:ring-1 focus:ring-blue-500 focus:border-blue-500 text-xs text-white outline-none transition" placeholder="성함 또는 사번 기입..." maxlength="10">
+                    </div>
+                </div>
+
+                <!-- 비밀번호 입력란 추가 -->
+                <div>
+                    <label for="input-pin" class="block text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-1.5">비밀번호 (숫자 4자리)</label>
+                    <div class="relative">
+                        <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-500">
+                            <i class="fa-solid fa-key text-xs"></i>
+                        </span>
+                        <input type="password" id="input-pin" class="w-full pl-8 pr-4 py-2 bg-slate-950 border border-slate-800 rounded-lg focus:ring-1 focus:ring-blue-500 focus:border-blue-500 text-xs text-white outline-none transition" placeholder="숫자 4자리 입력..." maxlength="4" pattern="[0-9]*" inputmode="numeric">
+                    </div>
+                    <p class="text-[9px] text-slate-500 mt-1">* 최초 입력 시 자동 가입되며, 기존 회원인 경우 로그인 처리됩니다.</p>
+                </div>
+
+                <button onclick="startGame()" class="w-full py-3 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-bold rounded-lg shadow-lg transition duration-150 transform active:scale-95 flex items-center justify-center gap-1.5">
+                    <span>감사 시스템 접속</span>
+                    <i class="fa-solid fa-shield-halved"></i>
+                </button>
+            </div>
+        </section>
+
+        <!-- [1] 실시간 게임 분할 모니터 (65% : 35% 그리드 구성) -->
+        <section id="screen-game" class="w-full h-full hidden flex flex-col justify-between min-h-0">
+            
+            <!-- 상단 작업대 (가로 정렬 절대 고정) -->
+            <div class="workspace-row flex flex-row gap-3 flex-grow min-h-0 overflow-hidden mb-1">
+                
+                <!-- 왼쪽 영역 (65%): 실제 병원 EMR 기록지 카드 -->
+                <div class="w-[65%] flex flex-col h-full bg-slate-900 border border-slate-850 rounded-xl overflow-hidden min-h-0 relative" id="emr-chart-paper-container">
+                    
+                    <div class="emr-paper flex-grow flex flex-col min-h-0 relative" id="emr-chart-paper">
+                        
+                        <!-- 클립보드 EMR 서식 헤더 -->
+                        <div class="bg-slate-100/90 border-b border-slate-200 px-4 py-2.5 flex justify-between items-center shrink-0">
+                            <div class="flex items-center space-x-2">
+                                <i class="fa-solid fa-file-invoice-dollar text-slate-500 text-sm"></i>
+                                <span class="text-[10px] font-black text-slate-600 tracking-wider">HANKOOK UNIV. MEDICAL CENTER PROGRESS NOTE</span>
+                            </div>
+                            <span class="text-[9px] text-red-600 font-extrabold bg-red-50 border border-red-200 px-1.5 py-0.2 rounded">CONFIDENTIAL</span>
+                        </div>
+
+                        <!-- EMR 핵심 바디 -->
+                        <div class="p-4 flex-grow flex flex-col min-h-0 space-y-3">
+                            
+                            <!-- 메타 정보 그리드 -->
+                            <div class="grid grid-cols-4 gap-2 bg-slate-50/80 p-2.5 rounded-lg border border-slate-200 text-[10px] font-semibold text-slate-700 shrink-0">
+                                <div>
+                                    <span class="text-slate-400 block text-[9px] mb-0.5">가상사례 고유코드</span>
+                                    <span class="text-slate-900 font-bold" id="info-qid">Q-101</span>
+                                </div>
+                                <div>
+                                    <span class="text-slate-400 block text-[9px] mb-0.5">등록번호</span>
+                                    <span class="text-slate-900" id="patient-no-label">PT-25123456</span>
+                                </div>
+                                <div>
+                                    <span class="text-slate-400 block text-[9px] mb-0.5">상태/진료과</span>
+                                    <span class="text-slate-900">외과 (GS) 임상케이스</span>
+                                </div>
+                                <div>
+                                    <span class="text-slate-400 block text-[9px] mb-0.5">기록작성시간</span>
+                                    <span class="text-blue-600 font-bold" id="record-date-label">2026-07-09 09:10</span>
+                                </div>
+                            </div>
+
+                            <!-- SOAP 영역 (S/O/A/P 공통분할 및 스크롤 영역) -->
+                            <div class="flex-grow overflow-y-auto min-h-0 space-y-2 pr-1" id="soap-scroll-area">
+                                
+                                <!-- 공통 분할식 SOAP 4단 뷰 (1, 2, 3, 4단계 전원 동일 사용) -->
+                                <div id="soap-split-view" class="space-y-2">
+                                    <div class="bg-blue-50/60 p-2.5 rounded-lg border border-blue-100 flex gap-2.5">
+                                        <span class="bg-blue-600 text-white font-extrabold text-xs w-6 h-6 rounded-md flex items-center justify-center shrink-0 shadow-sm">S</span>
+                                        <div>
+                                            <span class="text-[8px] text-blue-600 font-bold block uppercase">Subjective (주관적 호소)</span>
+                                            <p class="text-slate-800 text-xs font-semibold mt-0.5" id="split-s"></p>
+                                        </div>
+                                    </div>
+                                    <div class="bg-indigo-50/60 p-2.5 rounded-lg border border-indigo-100 flex gap-2.5">
+                                        <span class="bg-indigo-600 text-white font-extrabold text-xs w-6 h-6 rounded-md flex items-center justify-center shrink-0 shadow-sm">O</span>
+                                        <div>
+                                            <span class="text-[8px] text-indigo-600 font-bold block uppercase">Objective (객관적 관찰)</span>
+                                            <p class="text-slate-800 text-xs font-semibold mt-0.5 whitespace-pre-line" id="split-o"></p>
+                                        </div>
+                                    </div>
+                                    <div class="bg-emerald-50/60 p-2.5 rounded-lg border border-emerald-100 flex gap-2.5">
+                                        <span class="bg-emerald-600 text-white font-extrabold text-xs w-6 h-6 rounded-md flex items-center justify-center shrink-0 shadow-sm">A</span>
+                                        <div>
+                                            <span class="text-[8px] text-emerald-600 font-bold block uppercase">Assessment (판단/평가)</span>
+                                            <p class="text-slate-800 text-xs font-semibold mt-0.5" id="split-a"></p>
+                                        </div>
+                                    </div>
+                                    <div class="bg-cyan-50/60 p-2.5 rounded-lg border border-cyan-100 flex gap-2.5">
+                                        <span class="bg-cyan-600 text-white font-extrabold text-xs w-6 h-6 rounded-md flex items-center justify-center shrink-0 shadow-sm">P</span>
+                                        <div>
+                                            <span class="text-[8px] text-cyan-600 font-bold block uppercase">Plan (치료 및 케어 계획)</span>
+                                            <p class="text-slate-800 text-xs font-semibold mt-0.5 whitespace-pre-line" id="split-p"></p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                        </div>
+
+                        <!-- 🔴/🟢 원형 실물 감정 도장 오버레이 영역 -->
+                        <div id="stamp" class="absolute inset-0 pointer-events-none flex items-center justify-center z-30 hidden">
+                            <!-- 쾅!! 효과가 동적으로 박힙니다 -->
+                        </div>
+
+                    </div>
+                </div>
+
+                <!-- 오른쪽 영역 (35%): 검열관 판정판 및 실시간 해석 결합형 수납장 -->
+                <div class="w-[35%] flex flex-col h-full bg-slate-900 border border-slate-800 rounded-xl overflow-hidden min-h-0">
+                    <div class="bg-slate-850 px-4 py-2.5 border-b border-slate-800 shrink-0">
+                        <span id="decision-board-title" class="text-[10px] font-bold text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
+                            <i class="fa-solid fa-stamp text-blue-500"></i> AUDITOR DECISION BOARD
+                        </span>
+                    </div>
+                    
+                    <div class="p-4 flex-grow overflow-y-auto min-h-0 flex flex-col justify-start space-y-4">
+                        
+                        <!-- 감사관 인터랙션 컨트롤러 -->
+                        <div id="interaction-panel" class="w-full shrink-0">
+                            
+                            <!-- 1단계: 도장 승인/보류 버튼 수납장 -->
+                            <div id="interaction-stage1" class="hidden space-y-3">
+                                <h4 id="stage1-instruction" class="text-[11px] font-bold text-slate-300 text-center tracking-wider uppercase">기록지의 승인/반려 여부를 결단하십시오</h4>
+                                <div class="grid grid-cols-1 gap-2.5">
+                                    <button onclick="submitStage1(true)" class="py-3 bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-500 hover:to-green-500 text-white font-bold rounded-xl shadow-lg shadow-emerald-950/20 transition transform active:scale-95 flex items-center justify-center gap-2">
+                                        <i class="fa-solid fa-circle-check text-base"></i>
+                                        <span class="text-xs">기록 승인 (통과)</span>
+                                    </button>
+                                    <button onclick="submitStage1(false)" class="py-3 bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 text-white font-bold rounded-xl shadow-lg shadow-rose-950/20 transition transform active:scale-95 flex items-center justify-center gap-2">
+                                        <i class="fa-solid fa-circle-xmark text-base"></i>
+                                        <span class="text-xs">기록 반려 (보류)</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- 2단계, 3단계, 4단계: 다지선다 오류 원인 지적 패널 -->
+                            <div id="interaction-checks" class="hidden space-y-3">
+                                <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+                                    <h4 class="text-[10px] font-bold text-slate-400 uppercase tracking-wider" id="checkbox-instruction">오류 원인을 기소하세요 (1개 선택)</h4>
+                                    <span id="selected-counter" class="text-[9px] bg-slate-950 text-blue-400 border border-slate-800 px-1.5 py-0.5 rounded font-bold">0개</span>
+                                </div>
+                                
+                                <!-- 체크박스 배치용 컨테이너 (한 칼럼으로 콤팩트 배치) -->
+                                <div class="space-y-1.5" id="error-options-container">
+                                    <!-- JS 동적 수혈 -->
+                                </div>
+
+                                <div class="flex justify-end pt-1">
+                                    <button id="btn-submit-answer" onclick="submitMultiCheckAnswer()" class="w-full py-2 bg-blue-600 hover:bg-blue-500 disabled:bg-slate-800 disabled:text-slate-600 disabled:cursor-not-allowed text-white text-xs font-bold rounded-lg transition active:scale-95" disabled>
+                                        검열 감사 보고서 제출
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- [검열관 해석] 실시간 피드백 노출 패널 (선택 보기 바로 밑 고정) -->
+                        <div id="feedback-panel" class="hidden bg-slate-950 border border-slate-800 rounded-xl p-3.5 space-y-3 text-xs">
+                            <div class="flex items-center justify-between border-b border-slate-800 pb-1.5">
+                                <div class="flex items-center gap-1.5">
+                                    <span id="feedback-badge" class="px-2 py-0.5 rounded font-black text-[9px] uppercase">APPROVED</span>
+                                    <span id="feedback-title" class="font-bold text-slate-200">오류 색출 성공</span>
+                                </div>
+                                <button onclick="nextQuestion()" class="px-3 py-1 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold rounded transition active:scale-95 flex items-center gap-1 text-[10px]">
+                                    <span>다음 의무차트 소환</span>
+                                    <i class="fa-solid fa-chevron-right"></i>
+                                </button>
+                            </div>
+                            
+                            <div class="space-y-3">
+                                <div>
+                                    <span class="text-[9px] text-slate-500 uppercase tracking-wider block font-bold">나의 선택 / 실제 정답</span>
+                                    <p class="text-slate-300 font-semibold text-[11px] mt-0.5" id="feedback-score-compare">나의 답: 통과 | 실제 답: 통과</p>
+                                </div>
+
+                                <div>
+                                    <span class="text-[9px] text-amber-500 uppercase tracking-wider block font-bold"><i class="fa-solid fa-magnifying-glass"></i> 검열 정밀 분석 보고</span>
+                                    <p class="text-slate-300 leading-relaxed text-[11px] mt-0.5" id="feedback-explanation">상세 해석 문항</p>
+                                </div>
+
+                                <div class="bg-emerald-950/30 p-2 rounded border border-emerald-900/30">
+                                    <span class="text-[9px] text-emerald-400 uppercase tracking-wider block font-bold"><i class="fa-solid fa-sparkles"></i> 올바른 모범사례 (Model)</span>
+                                    <p class="text-emerald-300 font-semibold italic text-[11px] leading-relaxed whitespace-pre-line mt-0.5" id="feedback-correction">올바른 작성 내용</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 판정 대기 안내 플레이스홀더 -->
+                        <div id="feedback-wait-view" class="text-center py-6 text-slate-500 text-xs italic flex flex-col items-center justify-center gap-1.5 shrink-0">
+                            <i class="fa-solid fa-file-shield text-xl text-slate-600"></i>
+                            <span>판정이 하달되면 상세 피드백 보고서가 이곳에 실시간 노출됩니다.</span>
+                        </div>
+
+                    </div>
+                </div>
+
+            </div>
+
+        </section>
+
+        <!-- [2] 최종 결과 분석 및 검열관 면허증/이수증 화면 -->
+        <section id="screen-result" class="w-full h-full hidden max-w-4xl flex flex-col justify-between p-3 min-h-0 z-20">
+            <div class="bg-gradient-to-r from-blue-900/80 to-indigo-900/80 border border-blue-700/50 p-4 rounded-xl text-center space-y-1.5 shrink-0 shadow-lg">
+                <span class="text-[9px] bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 px-2 py-0.5 rounded-full font-bold uppercase tracking-widest">SOAP Auditor Evaluation Complete</span>
+                <h2 class="text-xl font-extrabold text-white">SOAP 감사관 면허 등급 평가서</h2>
+                <p class="text-slate-300 text-[10px]">기록 누락을 철저히 검열하여 원내 환자 안전을 구축한 감사 판정을 송출합니다.</p>
+            </div>
+
+            <div class="grid grid-cols-12 gap-3 flex-grow min-h-0 my-2">
+                <!-- 등급 배지 카드 (col-span-5) -->
+                <div class="col-span-5 bg-slate-900/90 border border-slate-800 rounded-xl p-4 flex flex-col justify-between items-center text-center shadow-lg relative min-h-0">
+                    <div class="space-y-1">
+                        <span class="text-[8px] text-slate-400 font-bold block uppercase tracking-wider">최종 감사관 칭호</span>
+                        <div id="badge-container" class="w-20 h-20 bg-slate-950 rounded-full border-2 border-blue-500 flex items-center justify-center my-2 shadow-lg shadow-blue-500/10 mx-auto">
+                            <i class="fa-solid fa-award text-3xl text-blue-400"></i>
+                        </div>
+                        <h3 id="grade-title" class="text-base font-black text-white">수석 SOAP 검열관</h3>
+                        <p id="grade-desc" class="text-[10px] text-slate-400 leading-relaxed px-2">완벽한 모니터링 안목으로 병원의 임상 소통 및 법적 방어 능력을 최고 수준으로 끌어올리는 감사관입니다.</p>
+                    </div>
+
+                    <div class="w-full pt-2 border-t border-slate-800 text-[9px] text-slate-400">
+                        피평가자: <strong class="text-slate-200" id="result-user-name">검열관</strong> 감사관
+                    </div>
+                </div>
+
+                <!-- 단계별 성적 및 오답 취약점 분석 (col-span-7) -->
+                <div class="col-span-7 bg-slate-900/90 border border-slate-800 rounded-xl p-4 space-y-4 shadow-lg flex flex-col min-h-0">
+                    <h3 class="text-xs font-bold text-white border-b border-slate-800 pb-1.5 shrink-0"><i class="fa-solid fa-chart-pie text-cyan-400 mr-1.5"></i> 종합 평가 요약</h3>
+                    
+                    <!-- 점수 리스트 -->
+                    <div class="space-y-2.5 flex-grow overflow-y-auto pr-1">
+                        <div>
+                            <div class="flex justify-between text-[9px] font-semibold mb-0.5">
+                                <span class="text-slate-300">1단계: SOAP 검열 판정 (기본 통과/보류)</span>
+                                <span class="text-blue-400" id="result-score-stage1">5/5 점</span>
+                            </div>
+                            <div class="w-full bg-slate-950 h-1.5 rounded-full overflow-hidden border border-slate-800">
+                                <div id="bar-stage1" class="bg-blue-50 h-full transition-all duration-500" style="width: 0%;"></div>
+                            </div>
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-[9px] font-semibold mb-0.5">
+                                <span class="text-slate-300">2단계: 단일 오류 찾기 (오류 색출 능력)</span>
+                                <span class="text-indigo-400" id="result-score-stage2">10/10 점</span>
+                            </div>
+                            <div class="w-full bg-slate-950 h-1.5 rounded-full overflow-hidden border border-slate-800">
+                                <div id="bar-stage2" class="bg-indigo-50 h-full transition-all duration-500" style="width: 0%;"></div>
+                            </div>
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-[9px] font-semibold mb-0.5">
+                                <span class="text-slate-300">3단계: 복합 오류 찾기 (정교성 평가)</span>
+                                <span class="text-emerald-400" id="result-score-stage3">10/10 점</span>
+                            </div>
+                            <div class="w-full bg-slate-950 h-1.5 rounded-full overflow-hidden border border-slate-800">
+                                <div id="bar-stage3" class="bg-emerald-50 h-full transition-all duration-500" style="width: 0%;"></div>
+                            </div>
+                        </div>
+                        <div class="p-2 bg-slate-950/50 rounded border border-slate-800 flex items-center justify-between text-[9px] shrink-0">
+                            <span class="text-slate-400 font-bold">4단계 오답 재검사 결과</span>
+                            <span id="result-score-stage4" class="px-2 py-0.5 bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded font-bold uppercase text-[8px]">PASS</span>
+                        </div>
+
+                        <!-- 취약 분석 리스트 -->
+                        <div class="bg-slate-950/40 p-2.5 rounded border border-slate-800 text-[10px] shrink-0">
+                            <span class="text-[9px] font-bold text-red-400 uppercase tracking-wider block mb-1"><i class="fa-solid fa-triangle-exclamation mr-1"></i> 주요 취약 분석 지표</span>
+                            <ul class="text-[9px] text-slate-300 space-y-1.5 list-disc pl-3" id="vulnerability-analysis">
+                                <!-- JS 수혈 -->
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 발급 관리 액션 영역 -->
+            <div class="flex gap-3 justify-center items-center shrink-0">
+                <button onclick="downloadCertificate()" class="px-6 py-2.5 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-xs font-bold rounded-lg shadow-md transition transform active:scale-95 flex items-center gap-1.5">
+                    <i class="fa-solid fa-file-arrow-down"></i>
+                    <span>이수증 & 분석 리포트(PNG) 발급</span>
+                </button>
+                <button onclick="resetGame()" class="px-5 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium rounded-lg transition border border-slate-700 flex items-center gap-1.5">
+                    <i class="fa-solid fa-rotate"></i>
+                    <span>처음으로</span>
+                </button>
+            </div>
+
+        </section>
+
+    </main>
+
+    <!-- [3] 하단 데코 바 -->
+    <footer class="bg-slate-950 border-t border-slate-900 py-2.5 text-center text-[10px] text-slate-600 shrink-0">
+        <span>© 2026 나는 SOAP 검열관이다. 병원 원내 교육용 리소스 라이선스 적용.</span>
+    </footer>
+
+    <!-- 알림용 모달 -->
+    <div id="custom-modal" class="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center z-50 hidden">
+        <div class="bg-slate-800 border border-slate-700 rounded-2xl max-w-sm w-full p-6 text-center space-y-4 shadow-2xl transform scale-95 transition-transform duration-200">
+            <div id="modal-icon-bg" class="w-14 h-14 rounded-full flex items-center justify-center mx-auto text-2xl">
+                <i id="modal-icon" class="fa-solid fa-circle-info"></i>
+            </div>
+            <div>
+                <h3 id="modal-title" class="text-lg font-bold text-white">알림</h3>
+                <p id="modal-desc" class="text-xs text-slate-400 mt-2 leading-relaxed">알림 설명 텍스트</p>
+            </div>
+            <button id="modal-btn" onclick="closeModal()" class="w-full py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-lg transition text-xs">
+                확인
+            </button>
+        </div>
+    </div>
+
+    <!-- 이전 이수증 조회 모달 추가 -->
+    <div id="history-modal" class="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center z-50 hidden">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-xl w-full p-6 space-y-4 shadow-2xl flex flex-col h-[70vh]">
+            <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+                <h3 class="text-sm font-black text-white flex items-center gap-2">
+                    <i class="fa-solid fa-folder-open text-blue-400"></i>
+                    <span>이전 이수증 및 학습 리포트 이력 조회</span>
+                </h3>
+                <button onclick="closeHistoryModal()" class="text-slate-400 hover:text-white transition">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+            <div id="history-list" class="flex-grow overflow-y-auto space-y-2.5 pr-1">
+                <!-- 가상 데이터베이스 동적 로드 예정 -->
+            </div>
+            <div class="flex justify-end pt-2 border-t border-slate-800">
+                <button onclick="closeHistoryModal()" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-[10px] font-bold">
+                    닫기
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 고해상도 html2canvas 이수증 변환 타겟 (오프스크린 가상 불투명 렌더링 유지 - 0KB 다운로드 방어) -->
+    <!-- 로그인 화면 및 게임 진행 등 어떤 국면에서도 렌더링될 수 있도록 body 하단 직속 컨테이너로 이동시켰습니다. -->
+    <div style="position: absolute; top: 0; left: 0; z-index: -9999; opacity: 0.001; pointer-events: none;">
+        <div id="capture-certificate-target" style="width: 800px; background-color: #ffffff; color: #1e293b;">
+            <!-- JS에 의해 다이내믹하게 렌더링됩니다 -->
+        </div>
+    </div>
+
+    <!-- ==========================================
+         JAVASCRIPT CODE
+         ========================================== -->
+    <script>
+        let audioCtx = null;
+
+        function initAudio() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+        }
+
+        function playSound(type) {
+            if (!audioCtx) return;
+            try {
+                if (audioCtx.state === 'suspended') {
+                    audioCtx.resume();
+                }
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+
+                const now = audioCtx.currentTime;
+
+                if (type === 'stamp') {
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(140, now);
+                    osc.frequency.exponentialRampToValueAtTime(30, now + 0.15);
+                    gain.gain.setValueAtTime(0.8, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.15);
+                    osc.start(now);
+                    osc.stop(now + 0.16);
+                } else if (type === 'correct') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(523.25, now); // C5
+                    osc.frequency.setValueAtTime(659.25, now + 0.08); // E5
+                    gain.gain.setValueAtTime(0.2, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+                    osc.start(now);
+                    osc.stop(now + 0.35);
+                } else if (type === 'error') {
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(170, now);
+                    osc.frequency.setValueAtTime(110, now + 0.08);
+                    gain.gain.setValueAtTime(0.25, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.4);
+                    osc.start(now);
+                    osc.stop(now + 0.4);
+                }
+            } catch (e) {
+                console.log("Audio API 재생 오류 무시: ", e);
+            }
+        }
+
+        function getDatabase() {
+            try {
+                const db = localStorage.getItem("USER_DATABASE");
+                return db ? JSON.parse(db) : {};
+            } catch (e) {
+                console.error("DB 로드 실패", e);
+                return {};
+            }
+        }
+
+        function saveDatabase(db) {
+            try {
+                localStorage.setItem("USER_DATABASE", JSON.stringify(db));
+            } catch (e) {
+                console.error("DB 세이브 실패", e);
+            }
+        }
+
+        // 비밀번호 해싱을 위한 간단한 암호화 함수
+        function simpleHash(str) {
+            let hash = 5381;
+            for (let i = 0; i < str.length; i++) {
+                hash = ((hash << 5) + hash) + str.charCodeAt(i);
+            }
+            return (hash >>> 0).toString(16);
+        }
+
+        const STAGE3_UNIFIED_CHOICES = [
+            "S 오류",
+            "O 오류",
+            "A 오류",
+            "P 오류",
+            "SOAP 분류 오류",
+            "금기어 사용",
+            "비표준 표현 사용",
+            "모호한 표현 사용",
+            "반복 기록 오류",
+            "안전/설명 기록 오류",
+            "내용 불일치 오류",
+            "이상 없음"
+        ];
+
+        const questionBank = {
+            stage1: [
+                {
+                    id: 1,
+                    originStage: 1,
+                    patientNo: "25123456",
+                    date: "2026-07-09 09:10",
+                    S: `"오늘 오전 7시부터 명치 부위가 쥐어짜는 듯 아프고 계속됩니다. 통증은 NRS 6점입니다. 메스꺼움은 있지만 구토는 없습니다."`,
+                    O: "활력징후\n혈압 128/76 mmHg\n맥박 84회/분\n호흡수 18회/분\n체온 36.8℃\n산소포화도 98%(실온 공기)\n\n복부 진찰\n명치 부위 압통(+)\n반발압통(-)",
+                    A: "급성 위염 의심",
+                    P: "판토프라졸 40 mg을 생리식염수 100 mL에 혼합하여 30분 동안 정맥주사한다.\n혈액검사(CBC, CRP)를 시행한다.\n투약 1시간 후 통증(NRS)을 다시 평가한다.\n환자에게 검사 및 치료 계획을 설명하였다.",
+                    answer: "통과",
+                    category: "통과",
+                    explain: "① 충실도: 작성일시와 등록번호가 기록되어 있으며 S/O/A/P가 명확히 구분되어 있다.\n비표준 표현이나 모호한 표현이 없다.\n② 주관적 자료: 시작 시점(오늘 오전 7시부터), 위치(명치 부위), 양상(쥐어짜는 듯), 강도(NRS 6점), 동반 증상(메스꺼움, 구토 여부)으로 통증 기록 기준을 완전히 충족한다.\n③ 객관적 자료: 활력징후와 복부 신체검진 결과가 객관적으로 기록되어 있다.\n④ 평가: S와 O 자료를 기반으로 급성 위염 가능성을 판단하였다.\n⑤ 계획: 약물명, 용량, 투여방법, 검사, 재평가, 설명 내용이 구체적이다.",
+                    correct: "추가 보완 요지 없이 완벽히 작성되었습니다. 그대로 승인 통과 처리합니다."
+                },
+                {
+                    id: 2,
+                    originStage: 1,
+                    patientNo: "25123457",
+                    date: "2026-07-09 10:20",
+                    S: `"어제 밤부터 오른쪽 아랫배가 계속 아파요. 걸으면 더 아픈 느낌입니다. 통증은 NRS 5점입니다."`,
+                    O: "활력징후\nBP 122/74 mmHg\nPR 92회/분\nRR 20회/분\nBT 37.8℃\n\n복부 진찰\n우하복부 압통(+)\n반발압통(+)",
+                    A: "급성 충수염 의심",
+                    P: "복부 CT 검사 시행 예정.\n금식 유지하도록 설명함.\n통증 변화 여부 관찰함.",
+                    answer: "통과",
+                    category: "통과",
+                    explain: "① SOAP 구성이 명확하다.\n② 주관적 자료: 통증 발생 시점(어제 밤부터), 위치(오른쪽 아랫배), 양상(걸으면 악화), 강도(NRS 5점)가 기록되어 있다.\n③ 객관적 자료: 체온, 활력징후, 복부검진 결과가 객관적으로 기록되어 있다.\n④ 평가: 우하복부 통증과 압통, 반발압통을 근거로 충수염 가능성을 판단하였다.\n⑤ 계획: 검사 및 금식, 관찰 계획이 기록되어 있다.",
+                    correct: "요구 체크리스트 기준을 만족하므로 정상 통과입니다."
+                },
+                {
+                    id: 3,
+                    originStage: 1,
+                    patientNo: "25123458",
+                    date: "2026-07-09 11:00",
+                    S: `"기침이 일주일째 계속되고 가래가 나옵니다. 숨이 차지는 않습니다."`,
+                    O: "기침 있음\n객담 있음\n청진상 양측 폐야 수포음 없음\nBT 36.9℃",
+                    A: "기관지염 의심",
+                    P: "흉부 X-ray 검사 시행한다.\n수분 섭취하도록 교육한다.",
+                    answer: "보류",
+                    category: "O 오류",
+                    explain: "① 주관적 자료: 기침과 가래는 환자가 표현한 증상이므로 S에 적절하다.\n② 객관적 자료 오류: \"O: 기침 있음, 객담 있음\"은 환자의 증상을 단순 반복한 것으로 객관적 근거가 부족하다. 객관적 자료에는 다음과 같이 기록하는 것이 적절하다.\n예) 객담 양상: yellowish sputum 확인, 호흡음: wheezing 여부, 산소포화도",
+                    correct: "O: SpO₂ 97% (Room Air). 객담 양상: yellowish sputum 관찰됨. 폐 청진 상 wheezing 없음. BT 36.9℃\nP: 흉부 X-ray 검사 시행 예정. 하루 2L 이상 충분히 수분 섭취하도록 교육 수행함."
+                },
+                {
+                    id: 4,
+                    originStage: 1,
+                    patientNo: "25123459",
+                    date: "2026-07-09 13:30",
+                    S: `"오늘 아침부터 어지럽고 몸에 힘이 없습니다."`,
+                    O: "혈압 90/60 mmHg\n맥박 110회/분\n체온 36.5℃\n의식 명료",
+                    A: "저혈압",
+                    P: "0.9% 생리식염수 500 mL IV 투여 후 1시간 뒤 혈압 재측정한다.\n어지러움 지속 여부 및 활력징후 변화를 평가한다.",
+                    answer: "통과",
+                    category: "통과",
+                    explain: "① S: 환자의 증상 표현이 기록되어 있다.\n② O: 혈압, 맥박 등 측정값이 객관적으로 기록되어 있다.\n③ A: 저혈압 90/60 mmHg와 증상을 근거로 판단하였다.\n④ P: 중재 후 재평가 계획이 구체적이다.",
+                    correct: "현행 기록 내용 그대로 수용 및 통과 처리합니다."
+                },
+                {
+                    id: 5,
+                    originStage: 1,
+                    patientNo: "25123460",
+                    date: "2026-07-09 14:10",
+                    S: `"허리가 아파요."`,
+                    O: "활력징후 정상\nGeneral condition fair",
+                    A: "요통",
+                    P: "경과 관찰한다.",
+                    answer: "보류",
+                    category: "S 오류",
+                    explain: "① S 부족: \"허리가 아파요\"는 환자 진술이지만, 통증 위치·양상·기간·강도 등의 정보가 부족하다.\n② O 부적절: \"General condition fair\"는 객관적 측정값이 아니며 모호한 표현이다.\n③ P 부족: \"경과 관찰한다\"는 구체성이 부족하다.",
+                    correct: "S: \"오늘 아침 물건을 들다 삐끗한 후 요추 중앙 부위가 뻐근하게 아픕니다 (NRS 5점)\"\nO: L-Spine tenderness (+), BP 120/80 mmHg, BT 36.5℃\nP: 처방된 아세트아미노펜 PO 투여 예정. 물리치료 예약 조율 및 침상 안정 안내 완료."
+                },
+                {
+                    id: 6,
+                    originStage: 1,
+                    patientNo: "25123461",
+                    date: "2026-07-09 15:00",
+                    S: `"점심 식사 후부터 속이 쓰리고 아파요. 더부룩합니다. 속쓰림은 NRS 4점 정도입니다."`,
+                    O: "활력징후\nBP 118/72 mmHg\nPR 78회/분\nRR 16회/분\nBT 36.6℃\n\n복부 진찰시 복부 팽만감 없음, 압통 없음",
+                    A: "소화불량 의심",
+                    P: "Pantoprazole 40 mg PO 투여 후 1시간 뒤 속쓰림 및 복부 불편감 정도를 재평가한다.\n자극적인 음식 제한 및 식후 바로 눕지 않도록 교육함.\n증상 지속 시 추가 검사 및 치료 계획을 재평가예정",
+                    answer: "통과",
+                    category: "통과",
+                    explain: "① SOAP 형식이 명확하게 구분되어 있으며 모호한 표현이 없다.\n② 주관적 자료: 점심식사 후, 속쓰림, 더부룩함, NRS 4점이 기입되어 적절하다.\n③ 객관적 자료: V/S 및 복부 진찰 소견 기재 적절.\n④ 평가: 증상과 신체검진 결과를 바탕으로 소화불량 가능성을 판단하였다.\n⑤ 계획: 구체적 투약과 1시간 후 재측정 계획, 식이 수면 위생 교육이 포함되어 모범적인 통과 기준을 만족합니다.",
+                    correct: "추가 보완 요지 없이 즉시 수용 가능한 상태입니다."
+                },
+                {
+                    id: 7,
+                    originStage: 1,
+                    patientNo: "25123462",
+                    date: "2026-07-09 15:30",
+                    S: `"가슴이 답답하고 숨쉬기가 힘들어요."`,
+                    O: "산소포화도 89%(room air)\n호흡수 26회/분\n청진상 양측 폐음 감소",
+                    A: "호흡곤란 상태",
+                    P: "O₂ 2 L/min nasal cannula 적용 후 SpO₂ 재평가예정",
+                    answer: "통과",
+                    category: "통과",
+                    explain: "① S: 환자가 호소한 증상이 기록되어 있다.\n② O: SpO₂, 호흡수, 폐음은 객관적으로 측정 가능한 자료이다.\n③ A: 환자의 호소와 객관적 자료를 근거로 호흡곤란 상태를 판단하였다.\n④ P: 산소 적용과 재평가 계획이 구체적으로 기록되어 있다.",
+                    correct: "위험 처치가 올바르게 기재되어 무난히 통과입니다."
+                },
+                {
+                    id: 8,
+                    originStage: 1,
+                    patientNo: "25123463",
+                    date: "2026-07-09 16:00",
+                    S: `"소변 볼 때 따갑고 아랫배가 불편합니다. 어제부터 증상이 있습니다."`,
+                    O: "BT 37.2℃\nUrinalysis 시행함",
+                    A: "요로감염 의심",
+                    P: "소변검사 결과 확인한다.\n항생제 투여 예정.",
+                    answer: "보류",
+                    category: "SOAP 분류 오류",
+                    explain: "① O 오류: \"Urinalysis 시행함\"은 O가 아니라 P에 해당합니다. O에는 이미 획득한 검사 결과를 적어야 합니다.\n② P 오류: 항생제 계획이 구체적이지 않습니다. 어떤 근거로 어떤 약물을 투여하는지 누락되었습니다.",
+                    correct: "O: BT 37.2℃, Urinalysis 결과: WBC 2+, Nitrite (+) 확인됨.\nP: 처방된 Ceftriaxone 1g IV 투여 개시. 발열 여부 및 배뇨 증상 변화 4시간 간격 추적 예정."
+                },
+                {
+                    id: 9,
+                    originStage: 1,
+                    patientNo: "25123464",
+                    date: "2026-07-09 16:40",
+                    S: `"어제부터 오른쪽 무릎이 붓고 걸을 때 아픕니다. 통증은 NRS 3점입니다."`,
+                    O: "오른쪽 무릎 부종(+)\n운동 범위 감소\n체온 36.7℃",
+                    A: "오른쪽 무릎 관절염 의심",
+                    P: "무릎 X-ray 검사 시행한다.\n냉찜질 방법 교육한다.\n통증 악화 시 알리도록 설명한다.",
+                    answer: "통과",
+                    category: "통과",
+                    explain: "① S: 발생 시점, 위치, 증상, 통증 강도가 기록되어 있다.\n② O: 부종, 운동 범위 감소, 체온은 객관적 자료이다.\n③ A: 환자의 증상과 신체검진을 근거로 판단하였다.\n④ P: 검사, 처치 교육, 관찰 계획이 구체적이다.",
+                    correct: "임상 인과 흐름이 정석적입니다. 통과 승인 처리합니다."
+                },
+                {
+                    id: 10,
+                    originStage: 1,
+                    patientNo: "25123465",
+                    date: "2026-07-09 17:10",
+                    S: `"머리가 아파요."`,
+                    O: "V/S stable",
+                    A: "두통",
+                    P: "진통제 투여함.",
+                    answer: "보류",
+                    category: "S 오류",
+                    explain: "① S 부족: 통증 위치·양상·기간·강도(NRS) 등의 정보가 부족하다.\n② O 부적절: \"V/S stable\"은 객관적 수치가 아니다.\n③ P 부족: \"진통제 투여함\"은 약물명, 용량, 경로가 필요하다.",
+                    correct: "S: \"오늘 오후 2시부터 양측 전두부가 지끈지끈 아픕니다 (NRS 5점)\"\nO: BP 124/80 mmHg, PR 76회/분, BT 36.6℃\nP: 처방된 타이레놀 500mg PO 투여함. 안정을 유도하고 1시간 뒤 NRS 재측정 예정."
+                },
+                {
+                    id: 11,
+                    originStage: 1,
+                    patientNo: "25123466",
+                    date: "2026-07-10 09:00",
+                    S: `"어제 저녁부터 열이 나고 몸살처럼 온몸이 쑤집니다. 체온은 집에서 재보니 38도 정도였습니다."`,
+                    O: "활력징후\nBP 124/78 mmHg\nPR 96회/분\nRR 20회/분\nBT 38.1℃\n\n신체검진\n인후 발적(+)",
+                    A: "급성 상기도 감염 의심",
+                    P: "acetaminophen 650mg PO 투여 후 1시간 뒤 BT 재평가 한다.\n수분 섭취하도록 교육한다.\n증상 악화 시 의료진에게 알리도록 설명한다.",
+                    answer: "통과",
+                    category: "통과",
+                    explain: "① 충실도: 작성일시, 등록번호, SOAP 구분이 명확하다.\n② 주관적 자료: 환자가 경험한 증상, 자가 측정 체온이 기록되어 있다.\n③ 객관적 자료: 내원 후 측정한 체온 및 신체검진 결과가 기록되어 있다.\n④ 평가: 발열과 인후 발적을 근거로 감염 가능성을 판단하였다.\n⑤ 계획: acetaminophen 650mg PO 투약 및 1시간 후 재진단, 구체적 f/u 계획이 수립되어 아주 적절하다.",
+                    correct: "약품 세부 사항이 탁월하게 보강되었습니다. 승인 통과합니다."
+                },
+                {
+                    id: 12,
+                    originStage: 1,
+                    patientNo: "25123467",
+                    date: "2026-07-10 09:40",
+                    S: `"왼쪽 손이 저리고 힘이 빠지는 느낌이 있습니다. 오늘 아침 8시부터 발생했습니다."`,
+                    O: "의식 명료\nLeft upper extremity motor grade 3/5\nBP 146/88 mmHg\nBT 36.6℃",
+                    A: "뇌혈관질환 가능성",
+                    P: "신경학적 평가(NIHSS) 시행한다.\nBrain CT 시행 예정이며 검사 목적 및 필요성 설명한다.",
+                    answer: "통과",
+                    category: "통과",
+                    explain: "① S: 증상 발생 시간과 환자 호소 내용이 기록되어 있다.\n② O: 근력 감소, 의식 상태, 혈압 등 객관적 자료가 기록되어 있다.\n③ A: 신경학적 증상과 객관적 소견을 근거로 평가하였다.\n④ P: 추가 평가와 검사 계획이 구체적이다.",
+                    correct: "급성 뇌졸중 전조에 적합한 긴급 계획 수립으로 즉시 통과 승인합니다."
+                },
+                {
+                    id: 13,
+                    originStage: 1,
+                    patientNo: "25123468",
+                    date: "2026-07-10 10:20",
+                    S: `"배가 아파요. 약간 불편합니다."`,
+                    O: "복부 상태 양호\n특이사항 없음",
+                    A: "복통",
+                    P: "관찰한다.",
+                    answer: "보류",
+                    category: "S 오류",
+                    explain: "① S 부족: 복통 위치·양상·기간·강도(NRS) 정보가 없다.\n② O 부적절: \"복부 상태 양호\", \"특이사항 없음\"은 객관적 자료로 부적합한 모호한 표현이다.\n③ P 부족: \"관찰한다\"는 구체적인 관찰 방법과 기간이 없다.",
+                    correct: "S: \"오늘 아침부터 우하복부가 찌르듯이 아픕니다 (NRS 4점)\"\nO: RLQ tenderness (+), 반발압통 (-), 장음 정상 청진됨. BT 36.5℃\nP: 우하복부 압통 및 통증 양상 변화 2시간 간격으로 추적 관찰 예정."
+                },
+                {
+                    id: 14,
+                    originStage: 1,
+                    patientNo: "25123469",
+                    date: "2026-07-10 11:00",
+                    S: `"수술 부위가 아픕니다. 움직이면 더 아프고 통증은 NRS 7점입니다."`,
+                    O: "수술 부위 발적 없음\n삼출물 없음\nBT 36.8℃",
+                    A: "수술 후 절개부위 통증",
+                    P: "처방된 Acetaminophen 650 mg PO 투여 후 1시간 뒤 통증 정도 평가한다.\n수술 부적, 부종, 삼출물 발생 여부를 관찰한다.",
+                    answer: "통과",
+                    category: "통과",
+                    explain: "① S: 통증 위치, 악화 요인, 강도가 기록되어 있다.\n② O: 상처 상태와 체온은 객관적 자료이다.\n③ A: 수술 부위 통증으로 평가하였다.\n④ P: 진통제 투여와 재평가 시간이 명확하다.",
+                    correct: "처치 및 관찰 타임라인이 적합하므로 통과입니다."
+                },
+                {
+                    id: 15,
+                    originStage: 1,
+                    patientNo: "25123470",
+                    date: "2026-07-10 11:40",
+                    S: `"숨이 차요. 기침도 조금 있습니다."`,
+                    O: "호흡곤란 있음\n폐음 이상 없음\nSpO₂ 95%",
+                    A: "호흡기 증상 있음",
+                    P: "필요 시 검사 시행한다.",
+                    answer: "보류",
+                    category: "O 오류",
+                    explain: "① O 오류: \"호흡곤란 있음\"은 환자의 증상을 반복한 것으로 객관적 자료가 아니다. 수치를 기록해야 한다.\n② A 부족: 임상 판단이 아닌 단순 증상 기술에 불과하다.\n③ P 부족: 구체적 계획이 없다.",
+                    correct: "O: SpO₂ 95% (Room Air), RR 24회/분. 양폐 하엽 청진음 깨끗함.\nA: 경미한 기관지 과민성 반응 의심.\nP: 주치의 보고 후 처방된 기침 완화제 투여 및 30분 간격 호흡 양상 모니터링."
+                },
+                {
+                    id: 16,
+                    originStage: 1,
+                    patientNo: "25123471",
+                    date: "2026-07-10 13:00",
+                    S: `"오늘 오전부터 어지럽고 속이 울렁거립니다. 앉았다 일어나면 더 심해집니다."`,
+                    O: "활력징후\nBP 98/64 mmHg\nPR 102회/분\nRR 18회/분\nBT 36.5℃\n\n기립혈압 측정 시 어지러움 호소함",
+                    A: "기립성 저혈압 의심",
+                    P: "수분 섭취 권장한다.\n활동 시 천천히 움직이도록 교육한다.\n증상 지속 시 추가 평가한다.",
+                    answer: "통과",
+                    category: "통과",
+                    explain: "① S: 발생 시점과 악화 상황이 포함되어 있다.\n② O: 혈압, 맥박 및 기립 시 상태가 적합하게 기록되어 있다.\n③ A: 저혈압 소견 근거 판단 적절.\n④ P: 교육 및 추후 평가 계획 구체적.",
+                    correct: "기립성 저혈압 간호 대처가 양호합니다."
+                },
+                {
+                    id: 17,
+                    originStage: 1,
+                    patientNo: "25123472",
+                    date: "2026-07-10 13:40",
+                    S: `"가슴이 아픈데 정확히 언제부터인지는 모르겠습니다. 아픈 정도는 NRS 5점입니다."`,
+                    O: "BP 130/80 mmHg\nPR 86회/분",
+                    A: "흉통",
+                    P: "심전도 결과 확인한다.\n필요한 검사 진행한다.",
+                    answer: "보류",
+                    category: "S 오류",
+                    explain: "① S 부족: 가슴통증인데 정확한 발생시간, 위치, 양상 정보가 누락되었다.\n② A 부족: 임상 판단이 아닌 증상 반복이다.\n③ P 부족: '필요한 검사'는 구체성이 없다.",
+                    correct: "S: \"오늘 낮 12시부터 명치 상부가 쥐어짜듯 뻐근하게 아픕니다 (NRS 5점, 왼쪽 어깨 방사통 동반)\"\nA: 심근 허혈과 관련된 급성 관상동맥 증후군 가능성 배제 필요.\nP: 즉시 12-lead EKG 검사 시행 및 Troponin 심근효소 검사 의뢰 완료. 절대안정(ABR) 교육."
+                },
+                {
+                    id: 18,
+                    originStage: 1,
+                    patientNo: "25123473",
+                    date: "2026-07-10 14:20",
+                    S: `"설사를 하루에 5번 했고 배가 살살 아픕니다. 어제 저녁부터 시작되었습니다. NRS 6점입니다."`,
+                    O: "BT 37.5℃\n복부 압통(-)\n점막 건조 없음.\n피부 탄력 정상\n소변양 감소 없음",
+                    A: "급성 장염 의심",
+                    P: "수분 섭취 교육한다.\n대변 횟수와 양상 확인한다.\n고열, 혈변, 복통 지속 시 stool culture 시행을 고려한다.",
+                    answer: "통과",
+                    category: "통과",
+                    explain: "① S: 증상 시작 시점, 횟수, 복부불편감 기재 적절.\n② O: 탈수 징후를 감별하기 위한 피부 탄력, 점막 건조 여부 등 정상 배제 데이터 기입 양호.\n③ A: 증상 근거 평가 적절.\n④ P: 교육 및 관찰 계획이 구체적이다.",
+                    correct: "탈수 징후 감별 기록이 훌륭하여 그대로 승인합니다."
+                },
+                {
+                    id: 19,
+                    originStage: 1,
+                    patientNo: "25123474",
+                    date: "2026-07-10 15:00",
+                    S: `"약 복용 후 피부에 빨간 반점이 생겼고 가렵습니다."`,
+                    O: "피부 발진 관찰됨.\n안면 부종 없음.\n호흡곤란 없음.\n활력징후 안정적임.",
+                    A: "약물 복용 후 발생한 피부 발진으로 약물 알레르기 반응 의심됨.",
+                    P: "복용 중인 약물 및 알레르기 병력 확인한다.\n의심 약물 확인 후 투약 지속 여부 결정한다.\n피부 발진 및 소양감 경과 관찰한다.\n호흡곤란, 안면 부종 등 알레르기 악화 소견 발생 여부 관찰한다.",
+                    answer: "보류",
+                    category: "O 오류",
+                    explain: "모호한 표현 사용: \"활력징후 안정적임\"은 객관적인 활력징후 수치 없이 상태를 포괄적으로 표현한 기록이다.",
+                    correct: "O: 피부 발진 관찰됨. 안면 부종 없음. 호흡곤란 없음. BP 120/80 mmHg, PR 72회/분, RR 16회/분, BT 36.5℃.\nP: 복용 중인 약물 및 알레르기 병력 확인한다. 의심 약물 확인 후 투약 지속 여부 결정한다. 피부 발진 및 소양감 경과 관찰한다. 호흡곤란, 안면 부종 등 알레르기 악화 소견 발생 여부 관찰한다."
+                },
+                {
+                    id: 20,
+                    originStage: 1,
+                    patientNo: "25123475",
+                    date: "2026-07-10 15:40",
+                    S: `"목이 아프고 침 삼키기가 힘듭니다."`,
+                    O: "General condition poor\n인후 부종 있음\nBT 38.0℃",
+                    A: "편도염 의심",
+                    P: "항생제 투여함.\n경과 관찰한다.",
+                    answer: "보류",
+                    category: "O 오류",
+                    explain: "① O 오류: \"General condition poor\"는 모호한 주관적 표현이다.\n② P 오류: \"항생제 투여함\"은 약물명, 용량, 경로 누락으로 기록 오류이다.",
+                    correct: "O: 인후 비대 및 편도 발적 관찰됨, BT 38.0℃, BP 118/76 mmHg\nP: 처방된 아목시실린 500mg PO 투여함. 충분한 수분 섭취 안내 및 1시간 뒤 BT 재측정 예정."
+                },
+                {
+                    id: 21,
+                    originStage: 1,
+                    patientNo: "25123476",
+                    date: "2026-07-11 09:00",
+                    S: `"오른쪽 어깨가 3일 전부터 아픕니다. 팔을 올릴 때 더 아프고 통증은 NRS 4점입니다."`,
+                    O: "오른쪽 어깨 압통(+)\n오른쪽 어깨 관절 운동시 통증 호소하며 60도 가량 들어올림.\nBT 36.6℃",
+                    A: "오른쪽 어깨 통증",
+                    P: "물리치료 시행 예정\n통증 지속 또는 증상 악화 시 정형외과 평가 고려한다.",
+                    answer: "통과",
+                    category: "통과",
+                    explain: "① S: 발생 시점, 위치, 악화 상황, 통증 강도가 포함되어 적절하다.\n② O: 가동 범위(ROM) 제한 상태를 수치로 묘사하여 객관적이다.\n③ A 및 P: 어깨 관절 가동성 제한에 맞춤 계획 수립 완료.",
+                    correct: "운동 범위 계량화 기록이 돋보입니다."
+                },
+                {
+                    id: 22,
+                    originStage: 1,
+                    patientNo: "25123477",
+                    date: "2026-07-11 09:40",
+                    S: `"혈압이 높은 것 같아요."`,
+                    O: "혈압 168/96 mmHg\n맥박 88회/분",
+                    A: "고혈압 의심",
+                    P: "혈압 확인한다.",
+                    answer: "보류",
+                    category: "S 오류",
+                    explain: "① S 부족: 환자의 느낌만 기재되어 있고 증상이나 상황이 없다.\n② P 부족: \"혈압 확인한다\"는 이미 확인한 환자에 대한 구체적 관리계획이 아니다.",
+                    correct: "S: \"오늘 아침부터 뒤통수가 뻐근하고 무거운 느낌이 지속됩니다.\"\nP: 침상 안정(Bed rest) 15분 후 혈압 재측정 예정. 지속 시 처방 아테놀롤 25mg PO 즉시 투여함."
+                },
+                {
+                    id: 23,
+                    originStage: 1,
+                    patientNo: "25123478",
+                    date: "2026-07-11 10:20",
+                    S: `"밤에 자꾸 깨고 잠이 잘 안 옵니다. 2주 전부터 지속되었습니다."`,
+                    O: "수면 시간 약 4시간/일\n의식 명료\nBT 36.5℃",
+                    A: "불면 증상",
+                    P: "수면 환경 개선 방법 교육한다.\n수면 양상을 기록하도록 교육한다.",
+                    answer: "통과",
+                    category: "통과",
+                    explain: "① S: 증상 기간과 호소 내용이 상세히 기록되었다.\n② O: 수면 시간 및 바이탈 적절.\n③ P: 비약물적 간호 교육 및 추적 계획이 적합하다.",
+                    correct: "경과 및 교육이 안정적으로 완수되었습니다."
+                },
+                {
+                    id: 24,
+                    originStage: 1,
+                    patientNo: "25123479",
+                    date: "2026-07-11 11:00",
+                    S: `"발목을 삐끗한 후 걸을 때 아픕니다. 어제 운동하다가 다쳤습니다."`,
+                    O: "왼쪽 발목 부종(+)\n멍 관찰됨\n보행 시 통증 호소",
+                    A: "발목 염좌 의심",
+                    P: "발목 보호하도록 설명한다.\n필요 시 X-ray 촬영한다.\n통증 정도 확인한다.",
+                    answer: "보류",
+                    category: "O 오류",
+                    explain: "① O 오류: \"보행 시 통증 호소\"는 주관적 증상을 O에 중복으로 넣은 오류이다.\n② P 부족: \"통증 정도 확인한다\"는 시점과 방법이 누적되지 않았다.",
+                    correct: "O: 왼쪽 외측 복사뼈 부근 압통 (+), 자색의 멍 관찰됨, 체중 부하 보행 불가.\nP: 발목 보호대 착용 지시. 외과 정밀 검사용 X-ray 처방 오더 수행 대기."
+                },
+                {
+                    id: 25,
+                    originStage: 1,
+                    patientNo: "25123480",
+                    date: "2026-07-11 11:40",
+                    S: `"속이 메스껍고 밥을 먹으면 더 불편합니다. 3일 전부터 증상이 있습니다."`,
+                    O: "복부 압통 없음\nBT 36.7℃\nCBC 검사 결과 WBC 7,200/μL",
+                    A: "소화기 증상 관찰 필요",
+                    P: "식이 조절 교육한다.\n증상 변화 확인 후 필요 시 추가 검사 시행한다.",
+                    answer: "통과",
+                    category: "통과",
+                    explain: "① S: 증상, 기간, 유발 조건 기재 양호.\n② O: 무압통 사실 및 혈액 검사상 WBC의 정상 배제 수량화 완료.\n③ A 및 P: 합당한 관찰 및 교육 계획 수립으로 통과.",
+                    correct: "임상 자료에 근거한 추적이 탁월합니다."
+                },
+                {
+                    id: 26,
+                    originStage: 1,
+                    patientNo: "25123481",
+                    date: "2026-07-11 13:00",
+                    S: `"왼쪽 가슴이 찌르는 듯 아픕니다. 어제 저녁부터 간헐적으로 발생했고 통증은 NRS 3점입니다."`,
+                    O: "활력징후\nBP 126/78 mmHg\nPR 82회/분\nRR 18회/분\nBT 36.7℃\n\n심전도 검사상 특이소견 없음",
+                    A: "비특이적 흉통",
+                    P: "흉통 발생 시 양상과 지속 시간을 기록하도록 교육한다.\n증상 악화 시 즉시 알리도록 설명한다.",
+                    answer: "통과",
+                    category: "통과",
+                    explain: "① S: 위치, 양상, 기간, 강도(NRS 3점) 완전히 충족.\n② O: 활력징후 및 심근 위기 배제용 심전도(EKG) 결과 수록 적절.\n③ A 및 P: 합당한 간호 계획 정합.",
+                    correct: "흉통 방어적 조치가 우수하게 실행되었습니다."
+                },
+                {
+                    id: 27,
+                    originStage: 1,
+                    patientNo: "25123482",
+                    date: "2026-07-11 13:40",
+                    S: `"손이 저립니다."`,
+                    O: "신경학적 검사 시행함\n감각 저하 확인됨",
+                    A: "말초신경 이상 의심",
+                    P: "추가 검사 예정",
+                    answer: "보류",
+                    category: "S 오류",
+                    explain: "① S 부족: 손 저림 발생 위치(어느 손인지), 시작 시점, 동반 증상 누락.\n② P 부족: \"추가 검사 예정\"은 검사 종류와 목적이 빠져있다.",
+                    correct: "S: \"우측 엄지와 검지 부위에 저리고 감각이 둔한 느낌이 2주 전부터 지속됨 (밤에 악화)\"\nP: 양손 감각 양상 모니터링 예정. 정밀 근전도(EMG) 검사 오더 의뢰 및 예약 수립."
+                },
+                {
+                    id: 28,
+                    originStage: 1,
+                    patientNo: "25123483",
+                    date: "2026-07-11 14:20",
+                    S: `"입원 후 식사를 잘 못하고 있습니다. 입맛이 없습니다."`,
+                    O: "섭취량 약 50% 확인됨\n체중 변화 없음\nBT 36.5℃, BP 120/70 mmHg, PR 78회/min, RR 18회/min 확인됨.",
+                    A: "식욕 저하",
+                    P: "식사 섭취량 및 영양 상태 지속 평가한다.\n체중 변화 여부 확인한다.\n필요 시 영양 관리 계획을 고려한다.",
+                    answer: "통과",
+                    category: "통과",
+                    explain: "① S: 식사 곤란 호소 기록.\n② O: 섭취량 50%라는 명확한 수량적 데이터 및 V/S 기입 완료.\n③ P: 영양 평가 및 추적 관리가 정합하다.",
+                    correct: "식사 섭취율 수량화 및 대처가 양호합니다."
+                },
+                {
+                    id: 29,
+                    originStage: 1,
+                    patientNo: "25123484",
+                    date: "2026-07-11 15:00",
+                    S: `"열이 나는 것 같습니다."`,
+                    O: "체온 37.0℃\n발열 없음",
+                    A: "발열",
+                    P: "해열제 투여한다.",
+                    answer: "보류",
+                    category: "A 오류",
+                    explain: "① A 오류: O 상 실측 체온이 37.0℃로 열이 없음에도 \"발열\"로 오진하였다.\n② P 오류: 발열이 미입증되었음에도 근거 없이 해열제를 투약하는 유해 계획 수립.",
+                    correct: "A: 열감 호소 있으나 실측 결과 정상 범위의 체온 소견.\nP: 해열제 준비 보류함. 2시간 간격으로 BT 추적 관찰 예정."
+                },
+                {
+                    id: 30,
+                    originStage: 1,
+                    patientNo: "25123485",
+                    date: "2026-07-11 15:40",
+                    S: `"오늘 오전부터 목이 따갑고 콧물이 납니다. 기침은 없습니다."`,
+                    O: "BT 36.8℃\nSpO₂ 99%(room air)\n인후 발적(+)",
+                    A: "감기 증상 의심",
+                    P: "증상 완화를 위한 약물 투여한다.\n충분한 수분 섭취하도록 교육한다.\n증상 악화 시 재방문하도록 설명한다.",
+                    answer: "보류",
+                    category: "P 오류",
+                    explain: "① P 오류: \"증상 완화를 위한 약물 투여\"는 구체성이 완전히 결여되어 약물명, 용량, 경로가 누락되었다.",
+                    correct: "P: 처방된 진해거담제 1정 PO 식후 즉시 복용 투여함. 수분 섭취 2L 격려 교육 수행 완료."
+                }
+            ],
+            stage2: [
+                {
+                    id: 101,
+                    originStage: 2,
+                    patientNo: "26123431",
+                    date: "2026-07-14 09:00",
+                    S: `"오늘 오전부터 오른쪽 어깨가 아픕니다. 팔을 들 때 더 아프고 통증은 NRS 5점입니다."`,
+                    O: "오른쪽 어깨 압통(+)\n관절 운동 범위 감소\nBT 36.7℃",
+                    A: "오른쪽 어깨 통증",
+                    P: "어깨 X-ray 검사 시행한다.\n통증 정도 재평가한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: "P 오류",
+                    category: "P 오류",
+                    explain: "P: 통증 정도 재평가한다.\n재평가 계획은 시점이 필요합니다.\n❌ 통증 정도 재평가한다.\n✅ 진통제 투여 30분 후 통증(NRS)을 재평가한다.",
+                    correct: "P: 어깨 X-ray 검사 시행한다. 진통제 투여 30분 후 통증(NRS)을 재평가한다."
+                },
+                {
+                    id: 102,
+                    originStage: 2,
+                    patientNo: "26123432",
+                    date: "2026-07-14 09:30",
+                    S: `"허리가 아프고 오래 앉아 있으면 더 심해집니다. 통증은 NRS 4점입니다."`,
+                    O: "허리 통증 호소함\n하지 근력 정상\n감각 저하 없음",
+                    A: "요통",
+                    P: "케토락 30 mg IV 투여한다.\n투여 30분 후 통증(NRS) 재평가한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: "SOAP 분류 오류",
+                    category: "SOAP 분류 오류",
+                    explain: "“허리 통증 호소함”은 환자가 직접 표현한 주관적 증상으로 S(Subjective)에 해당한다. O(Objective)에는 의료진이 관찰하거나 측정한 객관적 자료를 기록해야 하므로, S 내용을 O에 기록한 것은 SOAP 항목 분류 오류이다.",
+                    correct: "O: 허리 압통 여부, 하지 근력 정상, 감각 저하 없음"
+                },
+                {
+                    id: 103,
+                    originStage: 2,
+                    patientNo: "26123433",
+                    date: "2026-07-14 10:00",
+                    S: `"숨이 차고 가슴이 답답합니다."`,
+                    O: "SpO₂ 91%(room air)\nRR 26회/분\n청진상 wheezing 확인됨",
+                    A: "호흡곤란",
+                    P: "O₂ 2 L/min nasal cannula 적용한다.\n적용 30분 후 SpO₂ 재측정한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: "이상 없음",
+                    category: "이상 없음",
+                    explain: "S: 환자 증상 기록 적절\nO: 측정값과 검사 결과 적절\nA: 증상 중심 평가\nP: 산소량, 경로, 재평가 시간 기록 완료",
+                    correct: "이상 없음 (전체 정합성 양호)"
+                },
+                {
+                    id: 104,
+                    originStage: 2,
+                    patientNo: "26123434",
+                    date: "2026-07-14 10:30",
+                    S: `"속이 쓰리고 명치 부위가 불편합니다."`,
+                    O: "BP 120/70 mmHg\nBT 36.6℃\n복부 압통 없음",
+                    A: "위암 의심",
+                    P: "상부위장관 내시경 검사 시행한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: "A 오류",
+                    category: "A 오류",
+                    explain: "현재 기록된 자료만으로 위암을 예단하기에는 근거가 턱없이 부족합니다.\n수정:\n위장관 증상 평가 필요\n위염 등 감별 필요",
+                    correct: "A: 위장관 증상 평가 필요 (위염 등 감별 필요)"
+                },
+                {
+                    id: 105,
+                    originStage: 2,
+                    patientNo: "26123435",
+                    date: "2026-07-14 11:00",
+                    S: `"수술 부위가 욱신거립니다. 통증은 NRS 6점입니다."`,
+                    O: "수술 부위 발적 없음\n삼출물 없음\nBT 36.8℃",
+                    A: "수술 후 절개부위 통증",
+                    P: "진통제 투여한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: "P 오류",
+                    category: "P 오류",
+                    explain: "약물 투여 계획은 구체적으로 기록해야 합니다.\n❌ 진통제 투여한다.\n필요: 약물명, 용량, 투여 경로\n예) ✅ 케토락 30 mg IV 투여한다.",
+                    correct: "P: 케토락 30 mg IV 투여한다."
+                },
+                {
+                    id: 106,
+                    originStage: 2,
+                    patientNo: "26123436",
+                    date: "2026-07-14 13:00",
+                    S: `"수술한 오른쪽 무릎이 아픕니다. 움직일 때 더 아프고 통증은 NRS 5점입니다."`,
+                    O: "오른쪽 무릎 수술 부위 부종(+)\n발적(-)\n삼출물(-)\nROM 감소",
+                    A: "수술 후 무릎 통증",
+                    P: "아세트아미노펜 650 mg PO 투여한다.\n투여 1시간 후 통증(NRS) 재평가한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: "이상 없음",
+                    category: "이상 없음",
+                    explain: "S: 통증 위치, 악화 요인, NRS 기록 적절\nO: 수술 부위 관찰 결과 기록 적절\nA: 객관적 자료 기반 평가\nP: 약물명, 용량, 경로, 재평가 시간 기록 양호",
+                    correct: "이상 없음"
+                },
+                {
+                    id: 107,
+                    originStage: 2,
+                    patientNo: "26123437",
+                    date: "2026-07-14 13:30",
+                    S: `"열이 나는 것 같고 몸이 으슬으슬합니다."`,
+                    O: "BT 38.2℃\nBP 118/72 mmHg\nPR 96회/분",
+                    A: "발열",
+                    P: "해열제 투여한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: "P 오류",
+                    category: "P 오류",
+                    explain: "약물 계획 및 f/u 계획이 구체적이지 않습니다.\n❌ 해열제 투여한다.\n필요: 약물명, 용량, 투여 경로\n예) ✅ 아세트아미노펜 650 mg PO 투여 2시간 후 체온 양상 관찰",
+                    correct: "P: 아세트아미노펜 650 mg PO 투여 2시간 후 체온 양상 관찰"
+                },
+                {
+                    id: 108,
+                    originStage: 2,
+                    patientNo: "26123438",
+                    date: "2026-07-14 14:00",
+                    S: `"왼쪽 다리가 저리고 힘이 빠지는 느낌이 있습니다."`,
+                    O: "좌측 하지 근력 4/5\n감각 저하 확인됨",
+                    A: "좌측 하지 근력 저하",
+                    P: "신경학적 상태 지속 확인한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: "P 오류",
+                    category: "P 오류",
+                    explain: "P(Plan)는 환자 상태 관찰 및 치료 계획을 구체적으로 기록해야 합니다. '신경학적 상태 지속 확인한다'는 확인 대상, 방법, 빈도, 기준이 명확하지 않습니다. 좌측 하지 근력 및 감각 변화를 주기적으로 재평가하며, 신경학적 증상 악화 시 추가 영상검사 및 신경외과 협진을 고려해야 합니다.",
+                    correct: "P: 좌측 하지 근력 및 감각 변화를 주기적으로 재평가한다. 신경학적 증상 악화 시 추가 영상검사 및 신경외과 협진을 고려한다."
+                },
+                {
+                    id: 109,
+                    originStage: 2,
+                    patientNo: "26123439",
+                    date: "2026-07-14 14:30",
+                    S: `"숨이 차고 가슴이 답답합니다."`,
+                    O: "SpO₂ 89%(실온 공기)\nRR 28회/분",
+                    A: "호흡곤란",
+                    P: "산소 적용한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: "P 오류",
+                    category: "P 오류",
+                    explain: "산소 투여 계획이 불충분합니다.\n❌ 산소 적용한다.\n필요: 산소량, 투여 방법\n예) ✅ O₂ 3 L/min nasal cannula 적용한다.",
+                    correct: "P: O₂ 3 L/min nasal cannula 적용한다."
+                },
+                {
+                    id: 110,
+                    originStage: 2,
+                    patientNo: "26123440",
+                    date: "2026-07-14 15:00",
+                    S: `"3일전부터 일어날 때 허리가 쑤시고 아파요. NRS 6점이요."`,
+                    O: "허리 압통(+)\n양측 하지 근력 5/5\n양측 하지 감각 저하 없음",
+                    A: "요추 염좌 의심",
+                    P: "요추 MRI 검사 시행 예정이다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: "이상 없음",
+                    category: "이상 없음",
+                    explain: "S: 환자 호소 기록 적절\nO: 신경학적 검사 결과 기록 양호\nA: 증상과 검사 결과 기반 평가 정합\nP: 검사 계획 명확",
+                    correct: "이상 없음"
+                },
+                {
+                    id: 111,
+                    originStage: 2,
+                    patientNo: "26123441",
+                    date: "2026-07-15 09:00",
+                    S: `"아침부터 오른쪽 아랫배가 아프고 움직이면 더 아픕니다. 통증은 NRS 5점입니다."`,
+                    O: "BP 122/76 mmHg\nBT 37.1℃\n우하복부 압통(+)",
+                    A: "우하복부 통증",
+                    P: "복부 CT 검사 시행한다.\n검사 결과 확인 후 추가 계획 수립한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: "이상 없음",
+                    category: "이상 없음",
+                    explain: "S: 위치, 발생 시점, 악화 요인, NRS 기록 적절\nO: 활력징후 및 신체검진 기록 적절\nA: 확인된 문제 중심 평가\nP: 검사 및 이후 계획 기록 양호",
+                    correct: "이상 없음"
+                },
+                {
+                    id: 112,
+                    originStage: 2,
+                    patientNo: "26123442",
+                    date: "2026-07-15 09:30",
+                    S: `"어제부터 어지럽고 속이 메스껍습니다."`,
+                    O: "혈압 98/60 mmHg\n맥박 108회/분\n의식 명료",
+                    A: "저혈압",
+                    P: "수액 투여한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: "P 오류",
+                    category: "P 오류",
+                    explain: "수액 투여 계획이 구체적이지 않습니다.\n❌ 수액 투여한다.\n필요: 수액 종류, 용량, 투여 경로\n예) ✅ 생리식염수 500 mL IV 투여한다.",
+                    correct: "P: 생리식염수 500 mL IV 투여한다."
+                },
+                {
+                    id: 113,
+                    originStage: 2,
+                    patientNo: "26123443",
+                    date: "2026-07-15 10:00",
+                    S: `"왼쪽 어깨 통증이 있습니다. 팔을 올릴 때 심해지고 NRS 4점입니다."`,
+                    O: "왼쪽 어깨 압통(+)\n왼쪽 어깨 ROM :외전 90°, 굴곡 100°",
+                    A: "왼쪽 어깨 통증",
+                    P: "어깨 통증에 대해 관찰한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: "P 오류",
+                    category: "P 오류",
+                    explain: "P: 어깨 통증에 대해 관찰한다.\n통증 관리 계획이 구체적으로 제시되지 않아 P 기록 오류에 해당합니다.\n수정 예) ✅ 통증 발생 시 NRS 확인하고 어깨 관절 운동 범위 변화를 평가한다.",
+                    correct: "P: 통증 발생 시 NRS 확인하고 어깨 관절 운동 범위 변화를 평가한다."
+                },
+                {
+                    id: 114,
+                    originStage: 2,
+                    patientNo: "26123444",
+                    date: "2026-07-15 10:30",
+                    S: `"소변 볼 때 따갑고 자주 마렵습니다."`,
+                    O: "Urinalysis 검사시 WBC 증가 확인됨",
+                    A: "요로감염 의심",
+                    P: "항생제 치료 시작한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: "P 오류",
+                    category: "P 오류",
+                    explain: "항생제 계획이 구체적이지 않습니다.\n❌ 항생제 치료 시작한다.\n필요: 항생제명, 용량, 투여 경로\n예) ✅ Ceftriaxone 1 g IV 투여한다.",
+                    correct: "P: Ceftriaxone 1 g IV 투여한다."
+                },
+                {
+                    id: 115,
+                    originStage: 2,
+                    patientNo: "26123445",
+                    date: "2026-07-15 11:00",
+                    S: `"넘어지고 난 뒤 오른쪽 고관절이 쑤시고 아파요, NRS6점이요."`,
+                    O: "오른쪽 고관절 통증 호소함\nX-ray: 오른쪽 대퇴골 골절 확인됨",
+                    A: "오른쪽 대퇴골 골절",
+                    P: "정형외과 협진 후 수술 여부를 결정한다.\n수술 전 혈액검사 및 심전도 결과를 확인한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: "SOAP 분류 오류",
+                    category: "SOAP 분류 오류",
+                    explain: "“오른쪽 고관절 통증 호소함”은 환자가 표현한 주관적 증상으로 S에 기록해야 한다. O에는 신체검진 결과, 검사 결과 등 객관적 자료를 기록해야 하므로, S 내용을 O에 기록한 것은 SOAP 분류 오류이다.",
+                    correct: "O: X-ray 상 오른쪽 대퇴골 골절 확인됨. 오른쪽 고관절 내전 변형 관찰됨."
+                },
+                {
+                    id: 116,
+                    originStage: 2,
+                    patientNo: "26123446",
+                    date: "2026-07-15 13:00",
+                    S: `"오른쪽 무릎 수술 후 통증이 있습니다. 통증은 NRS 4점입니다."`,
+                    O: "오른쪽 무릎 수술 부위 발적(-)\n삼출물(-)\nBT 36.6℃",
+                    A: "수술 후 통증",
+                    P: "상처 부위 관찰한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: "P 오류",
+                    category: "P 오류",
+                    explain: "P: 상처 부위 관찰한다.\nA에서 '수술 후 통증'으로 평가하였으므로 P는 통증 관리 계획이 제시되어야 합니다.\n수정 예) 필요 시 Tramadol 50 mg IV 투여 후 내일 통증 및 수술부위 상태 재평가 예정",
+                    correct: "P: 필요 시 Tramadol 50 mg IV 투여 후 내일 통증 및 수술부위 상태 재평가 예정"
+                },
+                {
+                    id: 117,
+                    originStage: 2,
+                    patientNo: "26123447",
+                    date: "2026-07-15 13:30",
+                    S: `"가슴이 답답하고 숨이 찹니다."`,
+                    O: "SpO₂ 88%(room air)\nRR 30회/분\nV/S unstable",
+                    A: "호흡곤란",
+                    P: "O₂ 3 L/min nasal cannula 적용한다.\n30분 후 SpO₂ 재확인한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: "비표준 표현 사용",
+                    category: "비표준 표현 사용",
+                    explain: "O: V/S unstable\n활력징후 불안정이라는 감성적 표현 대신 구체적인 객관적 실제 수치를 기록해야 합니다.",
+                    correct: "O: SpO₂ 88%(room air), RR 30회/분, BP 140/90, PR 112, BT 36.5"
+                },
+                {
+                    id: 118,
+                    originStage: 2,
+                    patientNo: "26123448",
+                    date: "2026-07-15 14:00",
+                    S: `"약 먹고 나서 입술이 붓고 가려워졌습니다."`,
+                    O: "입술 부종(+)\n피부 발진(+)\nSpO₂ 98%",
+                    A: "약물 알레르기 의심",
+                    P: "알레르기 병력 확인한다.\n해당 약물 투여 중단한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: "이상 없음",
+                    category: "이상 없음",
+                    explain: "S: 증상 발생 상황 기록 적합\nO: 부종, 발진 객관적 묘사 완료\nA: 임상적 타당성\nP: 안전 관련 방어적 조치 이행 완료",
+                    correct: "이상 없음"
+                },
+                {
+                    id: 119,
+                    originStage: 2,
+                    patientNo: "26123449",
+                    date: "2026-07-15 14:30",
+                    S: `"수술 부위 통증이 심해졌습니다. NRS 7점입니다."`,
+                    O: "왼쪽 무릎 수술 부위 발적(+)\n열감(+)",
+                    A: "오른쪽 무릎 감염 의심",
+                    P: "CBC, CRP 검사 시행한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: "내용 불일치 오류",
+                    category: "내용 불일치 오류",
+                    explain: "S/O 부위는 '왼쪽 무릎'인데, A 진단명은 '오른쪽 무릎'으로 부위 정합성이 일치하지 않습니다.\n수정: ✅ 왼쪽 무릎 감염 의심",
+                    correct: "A: 왼쪽 무릎 감염 의심"
+                },
+                {
+                    id: 120,
+                    originStage: 2,
+                    patientNo: "26123450",
+                    date: "2026-07-15 15:00",
+                    S: `"넘어진 후 허리가 쑤시고 아픕니다. NRS 5점입니다."`,
+                    O: "허리 압통(+)\n하지 근력 정상",
+                    A: "요추 손상 의심",
+                    P: "낙상 위험 설명하였다.\n보행 시 보호자 도움 받도록 교육하였다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: "P 오류",
+                    category: "P 오류",
+                    explain: "A에서 요추 손상 의심으로 평가하였으나, P에 손상 여부를 확인하기 위한 영상학적 정밀 검사(X-ray 등) 오더가 누락되어 있습니다.",
+                    correct: "P: L-spine X-ray 시행한다. 통증 조절 위해 Acetaminophen 650 mg PO TID 투여한다."
+                },
+                {
+                    id: 121,
+                    originStage: 2,
+                    patientNo: "26123451",
+                    date: "2026-07-16 09:00",
+                    S: `"오른쪽 무릎 수술 부위가 뻐근합니다. 통증은 NRS 3점입니다."`,
+                    O: "TKA 시행일: 2026-07-15\nPOD#1\n오른쪽 무릎 부종(+)\n발적(-)\n삼출물(-)",
+                    A: "TKA POD#1",
+                    P: "Acetaminophen 650 mg PO q8h 투여한다.\n익일 통증 및 수술 부위 상태를 재평가한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: "SOAP 분류 오류",
+                    category: "SOAP 분류 오류",
+                    explain: "A는 현재 환자의 신체적 문제에 대한 평가 영역입니다. 'TKA POD#1'은 수술 및 시간 경과 정보이므로 객관적 정보(O)에 속합니다.\n수정 예) A: 수술 후 통증",
+                    correct: "A: 수술 후 상처 부위 급성 통증"
+                },
+                {
+                    id: 122,
+                    originStage: 2,
+                    patientNo: "26123452",
+                    date: "2026-07-16 09:30",
+                    S: `"일어날 때 허리가 아프고 오른쪽 다리가 저립니다. NRS 5점입니다."`,
+                    O: "허리 통증 호소함\n하지 근력 5/5\n감각 정상",
+                    A: "요통 및 하지 저림",
+                    P: "하지 근력 및 감각 등 신경학적 상태 지속 관찰한다.\n통증 지속 시 L-spine MRI/X-ray 등 추가 검사 고려한다.\n통증 및 신경학적 증상 변화 재평가한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: "SOAP 분류 오류",
+                    category: "SOAP 분류 오류",
+                    explain: "O: “허리 통증 호소함”\n→ 환자가 표현한 증상(통증)은 주관적 자료(S) 에 해당함.\n→ 따라서 O에 기록하면 SOAP 항목 분류 오류임.",
+                    correct: "O: 허리 압통(+), 하지 근력 5/5, 감각 정상"
+                },
+                {
+                    id: 123,
+                    originStage: 2,
+                    patientNo: "26123453",
+                    date: "2026-07-16 10:00",
+                    S: `"몸이 춥고 열감이 있습니다."`,
+                    O: "mild fever\nBP 118/72 mmHg\nPR 96회/분",
+                    A: "발열",
+                    P: "6hr마다 BT 측정하여 발열 정도 확인한다.\n발열 지속 시 CBC, CRP 등 염증 관련 검사 시행을 고려한다.\n발열 원인(감염 증상, 오한, 호흡기 증상 등) 평가한다.\n필요 시 해열제 투여 고려 한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: "모호한 표현 사용",
+                    category: "모호한 표현 사용",
+                    explain: "O의 'mild fever'는 발열 정도를 수식하는 주관적/추상적인 어구로, 실측 체온(BT)이 제시되지 않았습니다.",
+                    correct: "O: BT 38.2℃, BP 118/72 mmHg, PR 96회/분"
+                },
+                {
+                    id: 124,
+                    originStage: 2,
+                    patientNo: "26123454",
+                    date: "2026-07-16 10:30",
+                    S: `"가슴 답답함은 호전되었습니다."`,
+                    O: "V/S stable\nSpO₂ 98%(2L/min)\nRR 18회/분",
+                    A: "호흡곤란 호전",
+                    P: "SpO₂ 95% 이상 유지 시 O₂ 2 L/min에서 1 L/min으로 감량을 고려",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: "모호한 표현 사용",
+                    category: "모호한 표현 사용",
+                    explain: "O: 'V/S stable'은 활력징후의 단순 묘사일 뿐 의학적으로 검증 가능한 구체적인 측정치가 아닙니다.",
+                    correct: "O: BP 120/80 mmHg, PR 72회/분, RR 18회/분, BT 36.5℃, SpO₂ 98%(2L/min)"
+                },
+                {
+                    id: 125,
+                    originStage: 2,
+                    patientNo: "26123455",
+                    date: "2026-07-16 11:00",
+                    S: `"수술 부위 통증이 감소했습니다.\nNRS 2점입니다."`,
+                    O: "수술 부위 발적(-)\n삼출물(-)",
+                    A: "수술 후 통증 호전",
+                    P: "수술 부위 상태 지속 관찰한다.\nDressing 유지 및 상태 확인한다.\n통증 정도(NRS) 재평가한다.\n익일 통증 및 상처 상태를 평가한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: "이상 없음",
+                    category: "이상 없음",
+                    explain: "S: 통증 완화 수량화 양호\nO: 감염 배제 징후 기입 완료\nA: 임상적 추론 정합\nP: Dressings 및 관찰 계획의 명확성 구비",
+                    correct: "이상 없음"
+                },
+                {
+                    id: 126,
+                    originStage: 2,
+                    patientNo: "26123457",
+                    date: "2026-07-16 13:00",
+                    S: `"수술 부위 통증이 있습니다. 어제보다 조금 좋아졌습니다. NRS 2점 입니다"`,
+                    O: "수술 부위 발적(-)\n부종(-)",
+                    A: "수술 후 상태 양호",
+                    P: "어제와 동일하게 기록함.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: "반복 기록 오류",
+                    category: "반복 기록 오류",
+                    explain: "P: '어제와 동일하게 기록함'은 실시간 수련 경과의 변화 추적을 포기하고 단순 복제한 전형적인 반복 복사 태만 오류입니다.",
+                    correct: "P: 처방 유지 관찰 및 통증 NRS 변화 4시간 간격 추적 관찰."
+                },
+                {
+                    id: 127,
+                    originStage: 2,
+                    patientNo: "26123458",
+                    date: "2026-07-16 13:30",
+                    S: `"속이 메스껍고 구역감이 있습니다."`,
+                    O: "복부 압통(-)\nBT 36.7℃",
+                    A: "오심",
+                    P: "anti 투여 후 증상 호전 여부 확인한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: "비표준 표현 사용",
+                    category: "비표준 표현 사용",
+                    explain: "'anti'는 공식적인 임상의학 명칭이 아닌 사적 축약 슬랭어로 전자의무기록에 기재해선 안 됩니다.\n수정: ✅ 온단세트론 4 mg IV 투여 후 30분 뒤 오심 정도 평가한다.",
+                    correct: "P: 처방된 온단세트론 4 mg IV 투여 후 30분 뒤 오심 정도 평가한다."
+                },
+                {
+                    id: 128,
+                    originStage: 2,
+                    patientNo: "26123459",
+                    date: "2026-07-16 14:00",
+                    S: `"수술 부위 통증이 쿡쿡쑤시면서 너무 아파요. NRS 7점입니다."`,
+                    O: "수술 부위 발적(-)\n삼출물(-)",
+                    A: "수술 후 통증",
+                    P: "진통제 투여한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: "P 오류",
+                    category: "P 오류",
+                    explain: "P에 약물 투여 지침이 있으나 세부 구격이 소실되었습니다.\n❌ 진통제 투여한다.\n필요: 약물명, 용량, 경로, 재측정\n예) ✅ 케토락 30 mg IV 투여 후 30분 뒤 통증(NRS) 재평가한다.",
+                    correct: "P: 케토락 30 mg IV 투여 후 30분 뒤 통증(NRS) 재평가한다."
+                },
+                {
+                    id: 129,
+                    originStage: 2,
+                    patientNo: "26123460",
+                    date: "2026-07-16 14:30",
+                    S: `"수술 후 어지럽고 걸을 때 불안합니다."`,
+                    O: "혈압 110/70 mmHg\n맥박 88회/분\n보행 시 균형 저하 관찰됨",
+                    A: "보행 불안정",
+                    P: "환자 혼자 이동하지 않도록 교육하였다.\n낙상 위험 평가 시행하였다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: "이상 없음",
+                    category: "이상 없음",
+                    explain: "S: 낙상 전조 증상 보고\nO: 균형 감각 소실 객관적 관찰 성공\nA: 당성 충족\nP: 낙상 고위험 스크리닝 및 교육 수립 완료",
+                    correct: "이상 없음"
+                }
+            ],
+            stage3: [
+                {
+                    id: 201,
+                    originStage: 3,
+                    patientNo: "27123401",
+                    date: "2026-07-17 09:00",
+                    S: `"오른쪽 무릎이 아파요. 걸으면 더 아파요."`,
+                    O: "오른쪽 무릎 부종 관찰됨\nV/S stable\nX-ray상 right knee fracture 확인됨",
+                    A: "오른쪽 무릎 골절",
+                    P: "pain care 시행한다.\npre op care 시행한다.\n수술 진행 예정이다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: ["S 오류", "모호한 표현 사용"],
+                    category: "S 오류 / 모호한 표현",
+                    explain: "S 오류: 통증 호소 시 통증 정도(NRS) 기록이 누락되었습니다.\n모호한 표현 사용: 'V/S stable'은 실제 생체 활력 수치가 없고, 'pain care'와 'pre op care'는 구체적인 중재 수단이 표기되지 않은 모호한 서술입니다.",
+                    correct: "S: \"오른쪽 무릎이 걸으면 더 아프고 지속적으로 통증 있습니다. NRS 6점입니다.\"\nO: 오른쪽 무릎 부종 관찰됨, BP 120/80 mmHg, PR 72회/min, BT 36.5℃, RR 18회/min, X-ray상 right knee fracture 확인됨\nP: 처방된 진통제 Tramadol 50mg IV 투약 예정. 수술 전 검사 전이 준비 및 금식(NPO) 지시 완료."
+                },
+                {
+                    id: 202,
+                    originStage: 3,
+                    patientNo: "27123402",
+                    date: "2026-07-17 09:30",
+                    S: `"오늘 아침부터 명치 부위가 쥐어짜는 듯 아프고 30분 정도 지속되었습니다. NRS 7점입니다."`,
+                    O: "BP 135/80mmHg\nHR 92회/min\nEKG 검사 시행함",
+                    A: "Chest pain",
+                    P: "Aspirin 투여한다.\nTroponin 확인한다.\nD/C 예정이다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: ["P 오류", "금기어 사용"],
+                    category: "P 오류 / 금기어 사용",
+                    explain: "P 오류: Aspirin 투약 계획에 구체적인 용량 및 투여 경로가 빠져있습니다.\n금기어 사용: 'D/C'는 Discharge(퇴원)와 Discontinue(약물중단) 간의 오인을 일으키는 중대 금기 약어입니다.",
+                    correct: "P: Aspirin 100mg PO 투여한다. Troponin 효소 검사 결과 확인 예정. 퇴원(Discharge) 계획 확인 개시."
+                },
+                {
+                    id: 203,
+                    originStage: 3,
+                    patientNo: "27123403",
+                    date: "2026-07-17 10:00",
+                    S: `"기침 없고 가래 없습니다."`,
+                    O: "BT 38.2℃\nSpO₂ 97%\n호흡음 정상",
+                    A: "mild fever",
+                    P: "해열제 투여한다.\n경과 관찰한다.\n필요 시 검사한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: ["A 오류", "P 오류", "모호한 표현 사용"],
+                    category: "A 오류 / P 오류 / 모호한 표현",
+                    explain: "A 오류: 'mild fever'는 주관적 판단 묘사로 부적절하며, 실측 BT에 따른 정확한 임상적 감별 평가가 필요합니다.\nP 오류: 약물명, 용량, 경로, PRN 기준이 없습니다.\n모호한 표현 사용: mild fever, 경과 관찰, 필요 시 검사 모두 모호합니다.",
+                    correct: "A: BT 38.2℃ 수치에 근거한 발열(Fever) 상태.\nP: Acetaminophen 650mg PO PRN (BT 38.0℃ 이상 시) 투여 예정. 4시간 간격으로 BT를 추적 관찰하며, 필요 시 CBC 검사 의뢰 예정."
+                },
+                {
+                    id: 204,
+                    originStage: 3,
+                    patientNo: "27123404",
+                    date: "2026-07-17 10:30",
+                    S: `"입원 당시부터 오른쪽 발목 통증 있었고 현재도 아픕니다."`,
+                    O: "Rt ankle swelling 관찰됨\nX-ray 결과 fracture 확인됨\nBP 120/70mmHg",
+                    A: "Rt ankle fracture",
+                    P: "adm 후 병동 관리한다.\nanti 투여한다.\nDx 확인한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: ["S 오류", "비표준 표현 사용"],
+                    category: "S 오류 / 비표준 표현",
+                    explain: "S 오류: '입원 당시부터'는 현병력에 가까우며 S에는 주관적 통증 호소 중심이어야 하고, 통증 NRS가 누락되었습니다.\n비표준 표현 사용: adm(입원), anti(항생제), Dx(진단)는 표준 EMR에 권장되지 않는 부적절 약어 슬랭입니다.",
+                    correct: "S: \"오른쪽 발목이 조여오듯 심하게 아프고 딛기 어렵습니다. NRS 6점입니다.\"\nP: 입원(Admission) 조치 후 병동 전실 관리 시행함. 처방된 항생제(Antibiotics) 투여 예정 및 진단(Diagnosis) 결과 확인 대기."
+                },
+                {
+                    id: 205,
+                    originStage: 3,
+                    patientNo: "27123405",
+                    date: "2026-07-17 11:00",
+                    S: `"수술 부위가 욱신거리고 움직이면 더 아파요."`,
+                    O: "수술 부위 발적 없음\n삼출물 없음\nBT 36.8℃",
+                    A: "수술 후 통증",
+                    P: "Tramadol 투여한다.\npain care 시행한다.\n통증 조절 후 관찰한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: ["S 오류", "P 오류", "모호한 표현 사용"],
+                    category: "S 오류 / P 오류 / 모호한 표현",
+                    explain: "S 오류: 통증 강도(NRS) 정보가 누락되었습니다.\nP 오류: Tramadol 투여 계획의 용량, 경로, PRN 기준이 빠졌습니다.\n모호한 표현 사용: 'pain care'와 '통증 조절 후 관찰'은 구체성이 소실된 모호한 지침입니다.",
+                    correct: "S: \"수술 부위가 욱신거리고 움직이면 더 아프며 NRS 7점입니다.\"\nP: Tramadol 50mg IV PRN 투여함. 1시간 뒤 통증 NRS 점수를 재평가하고 배부 드레싱 상태를 확인한다."
+                },
+                {
+                    id: 206,
+                    originStage: 3,
+                    patientNo: "27123406",
+                    date: "2026-07-17 13:00",
+                    S: `"어제부터 설사를 하루 5번 했고 배가 아파요."`,
+                    O: "체온 37.9℃\n설사 횟수 5회 확인됨\n복부 압통 있음",
+                    A: "장염 의심",
+                    P: "수액 치료한다.\n대변검사 시행한다.\n탈수 여부 확인한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: ["S 오류", "P 오류"],
+                    category: "S 오류 / P 오류",
+                    explain: "S 오류: 복부 통증 호소 시 강도(NRS) 기록이 빠졌습니다.\nP 오류: 수액 종류, 용량, 경로가 없고 대변검사의 종류가 구체화되지 않았습니다.",
+                    correct: "S: \"어제부터 배가 아프고 NRS 5점이며 설사를 하루 5회 했습니다.\"\nP: Normal saline 60cc/hr IV infusion 시행한다. Stool culture 및 C. difficile toxin 검사 결과 확인한다."
+                },
+                {
+                    id: 207,
+                    originStage: 3,
+                    patientNo: "27123407",
+                    date: "2026-07-17 13:30",
+                    S: `"오늘 오전부터 어지럽고 일어설 때 더 심해요."`,
+                    O: "BP 90/60mmHg\nHR 105회/min\nV/S stable",
+                    A: "저혈압 의심",
+                    P: "수액 치료한다.\n상태 확인한다.\n필요 시 처치한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: ["O 오류", "P 오류", "모호한 표현 사용"],
+                    category: "O 오류 / P 오류 / 모호한 표현",
+                    explain: "O 오류: 저혈압과 빈맥 징후를 보이는데 자의적으로 'V/S stable' 판단을 수록한 것은 부적절합니다.\nP 오류: 수액 종류/경로 누락, 구체성 부족.\n모호한 표현 사용: 'V/S stable' 및 '필요 시 처치'는 모호합니다.",
+                    correct: "O: BP 90/60mmHg, HR 105회/min, BT 36.7℃, RR 20회/min\nP: Normal Saline 500mL IV 즉시 주입 개시. 30분 간격으로 V/S 재측정 및 기립 시 불편 여부 확인."
+                },
+                {
+                    id: 208,
+                    originStage: 3,
+                    patientNo: "27123408",
+                    date: "2026-07-17 14:00",
+                    S: `"오늘 오전부터 오른쪽 가슴이 찌르는 듯 아프고 20분 정도 지속되었습니다."`,
+                    O: "BP 128/78mmHg\nHR 88회/min\nEKG 결과 이상 소견 없음",
+                    A: "Chest pain",
+                    P: "진통제 투여한다.\nEKG 확인한다.\n통증 조절한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: ["S 오류", "P 오류"],
+                    category: "S 오류 / P 오류",
+                    explain: "S 오류: 흉통은 매우 중대하나 NRS 통증 척도가 누락되었습니다.\nP 오류: 진통제 처방에 약물명, 용량, 경로, 투여 조건이 전면 탈락되었습니다.",
+                    correct: "S: \"오늘 오전부터 오른쪽 가슴이 찌르는 듯 아프고 20분 정도 지속되었습니다. 통증 NRS 5점입니다.\"\nP: Acetaminophen 650mg PO PRN 투여 후 1시간 뒤 통증 재평가한다."
+                },
+                {
+                    id: 209,
+                    originStage: 3,
+                    patientNo: "27123409",
+                    date: "2026-07-17 14:30",
+                    S: `"어제부터 기침과 누런 가래가 있고 숨이 차요."`,
+                    O: "BT 38.2℃\nSpO₂ 91%\nChest X-ray에서 pneumonia 확인됨",
+                    A: "Pneumonia",
+                    P: "anti 투여한다.\nmild fever 있어 해열 치료한다.\n호흡 상태 관찰한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: ["P 오류", "비표준 표현 사용", "모호한 표현 사용"],
+                    category: "P 오류 / 비표준 / 모호한 표현",
+                    explain: "비표준 표현 사용: 'anti'는 임상 은어로 항생제 정식 표현이 아닙니다.\nP 오류: 투여할 약물의 종류, 용량, 경로가 실종되었습니다.\n모호한 표현 사용: 'mild fever'는 객관적 지표 배제식 추상적 표현입니다.",
+                    correct: "P: 처방된 항생제 Ceftriaxone 2g IV q24hr 투여함. BT 38.0℃ 이상 시 Acetaminophen 650mg PO 투여 예정."
+                },
+                {
+                    id: 210,
+                    originStage: 3,
+                    patientNo: "27123410",
+                    date: "2026-07-17 15:00",
+                    S: `"수술 부위가 욱신거리고 움직이면 더 아파요."`,
+                    O: "수술 부위 발적 없음\n삼출물 없음\nBT 36.7℃",
+                    A: "수술 후 급성 통증",
+                    P: "Tramadol 투여한다.\npain care 시행한다.\n수술 후 관리한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: ["S 오류", "P 오류", "모호한 표현 사용"],
+                    category: "S 오류 / P 오류 / 모호한 표현",
+                    explain: "S 오류: 통증을 기술하는 필수 척도인 NRS가 누락되었습니다.\nP 오류: Tramadol 약물의 세부 주입 규격(용량, 경로)이 없습니다.\n모호한 표현 사용: 'pain care', '수술 후 관리'는 세부 지시가 없는 모호한 용어입니다.",
+                    correct: "S: \"수술 부위가 욱신거리고 움직이면 더 아프며 NRS 7점입니다.\"\nP: Tramadol 50mg IV PRN 투여함. 1시간 뒤 통증 NRS 재평가 및 수술 부위 배액 양상 관리."
+                },
+                {
+                    id: 211,
+                    originStage: 3,
+                    patientNo: "27123411",
+                    date: "2026-07-18 09:00",
+                    S: `"왼쪽 다리가 저리고 힘이 빠지는 느낌이 있어요."`,
+                    O: "Left lower extremity motor power 3/5\nSensory decrease in left leg 확인됨\nMRI에서 right MCA infarction 확인됨",
+                    A: "Cerebral infarction",
+                    P: "뇌경색 치료 유지한다.\n재활치료 시행한다.\n경과 관찰한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: ["S 오류", "P 오류"],
+                    category: "S 오류 / P 오류",
+                    explain: "S 오류: 신경학적 위기 호소의 최초 발생 시점이 누락되었습니다.\nP 오류: '뇌경색 치료 유지'는 간호 활동을 구체화하지 못하는 모호한 치료 계획입니다.",
+                    correct: "S: \"오늘 오전 9시경부터 왼쪽 다리에 저림과 힘 빠지는 느낌이 발생했습니다.\"\nP: 처방된 Aspirin 100mg PO QD를 유지한다. 4시간마다 NIHSS 신경학적 평가를 시행하고 재활 협진 의뢰."
+                },
+                {
+                    id: 212,
+                    originStage: 3,
+                    patientNo: "27123412",
+                    date: "2026-07-18 09:30",
+                    S: `"배가 아파요."`,
+                    O: "BT 37.2℃\nWBC 13,000/mm³\n복부 CT에서 appendicitis 확인됨",
+                    A: "Appendicitis",
+                    P: "수술 준비한다.\npre op care 시행한다.\nNPO 유지한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: ["S 오류", "모호한 표현 사용"],
+                    category: "S 오류 / 모호한 표현",
+                    explain: "S 오류: 복통 부위, 발생 경위, NRS 강도가 완전히 빠져있습니다.\n모호한 표현 사용: 'pre op care', '수술 준비'는 수술 전 수혈/동의서 여부 등 구체성이 없는 주관적인 통틀어 묘사입니다.",
+                    correct: "S: \"오늘 새벽부터 우측 하복부가 쥐어짜는 양상으로 지속적으로 아픕니다. NRS 6점입니다.\"\nP: 수술 준비를 위해 금식(NPO)을 철저히 확인하고, 수술 전 검사 결과 조회 및 수술 동의서 작성을 체크한다."
+                },
+                {
+                    id: 213,
+                    originStage: 3,
+                    patientNo: "27123413",
+                    date: "2026-07-18 10:00",
+                    S: `"오늘 아침부터 어지럽고 걸을 때 더 심해요."`,
+                    O: "BP 90/60mmHg\nHR 110회/min\nV/S stable",
+                    A: "Dizziness",
+                    P: "Normal saline 500mL IV 투여한다.\n혈압 재측정한다.\n관찰한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: ["O 오류", "모호한 표현 사용"],
+                    category: "O 오류 / 모호한 표현",
+                    explain: "O 오류: 혈압 90/60mmHg 및 맥박 110회/min으로 저혈압성 쇼크 전조가 우려됨에도 'V/S stable'로 판정 수록하였습니다.\n모호한 표현 사용: 수치 지표와 정면 대치되는 모호한 형용사적 문구를 사용하였습니다.",
+                    correct: "O: BP 90/60mmHg, HR 110회/min, BT 36.6℃, RR 20회/min\nP: Normal Saline 500mL IV 즉시 주입 투여. 주입 30분 뒤 V/S 재측정 및 어지러움 상태 재추적."
+                },
+                {
+                    id: 214,
+                    originStage: 3,
+                    patientNo: "27123414",
+                    date: "2026-07-18 10:30",
+                    S: `"수술한 부위 통증은 없고 불편감도 없습니다."`,
+                    O: "수술 부위 발적 없음\n삼출물 없음\nBT 36.5℃\nv/s stable",
+                    A: "수술 부위 감염 소견 없음",
+                    P: "퇴원 예정이다.\nD/C 교육 시행한다.\n외래 예약 확인한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: ["모호한 표현 사용", "금기어 사용"],
+                    category: "금기어 사용 / 모호한 표현",
+                    explain: "금기어 사용: 'D/C'는 Discharge(퇴원)와 Discontinue(약품중단) 간의 대혼선을 일으키는 중대 임상 금기어입니다.\n모호한 표현 사용: 'v/s stable'은 바이탈 실제 데이터를 배제한 불안정한 기록 서술입니다.",
+                    correct: "O: 수술 부위 삼출물 관찰되지 않음, BP 120/80 mmHg, PR 72, BT 36.5\nP: 퇴원(Discharge) 수속 및 퇴원약 복약 지도를 시행하며 외래 추적 진료 일정을 고지 완료한다."
+                },
+                {
+                    id: 215,
+                    originStage: 3,
+                    patientNo: "27123415",
+                    date: "2026-07-18 11:00",
+                    S: `"수술한 부위 통증은 없고 불편감도 없습니다."`,
+                    O: "수술 부위 발적 없음\n삼출물 없음\nBT 36.5℃",
+                    A: "수술 부위 감염 소견 없음",
+                    P: "퇴원 예정이다.\nD/C 교육 시행한다.\n외래 예약 확인한다.\npain care 시행한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: ["금기어 사용", "모호한 표현 사용"],
+                    category: "금기어 사용 / 모호한 표현",
+                    explain: "금기어 사용: 'D/C' 약어를 혼동 가능성 있게 기록하였습니다.\n모호한 표현 사용: 통증이 아예 소실되어 편안하다고 진술했는데 계획에 'pain care'라는 무의미하고 모호한 지침을 모순되게 삽입하였습니다.",
+                    correct: "P: 퇴원(Discharge) 교육 및 퇴원 후 자가 간호법을 지도함. 외래 일정을 조율함."
+                },
+                {
+                    id: 216,
+                    originStage: 3,
+                    patientNo: "27123416",
+                    date: "2026-07-18 11:30",
+                    S: `"3일 전부터 오른쪽 발목이 붓고 걸으면 아파요. 통증 NRS 6점입니다."`,
+                    O: "Rt ankle swelling 관찰됨\nX-ray에서 Rt. ankle fracture 확인됨\nBP 125/75mmHg",
+                    A: "Rt ankle fracture",
+                    P: "수술 전 검사 결과 확인한다.\nORIF 예정으로 금식 유지한다.\n수술 동의서 확인한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: ["이상 없음"],
+                    category: "이상 없음",
+                    explain: "S의 아픈 양상 및 정확한 NRS 강도, O의 객관적 골절 정보, P의 정확한 수술 전 동의서 및 금식 통제까지 완벽하여 지적할 결함이 없는 모범사례입니다.",
+                    correct: "이상 없음 (완벽한 방어적 EMR 차트)"
+                },
+                {
+                    id: 217,
+                    originStage: 3,
+                    patientNo: "27123417",
+                    date: "2026-07-18 13:00",
+                    S: `"오른쪽 다리가 아파요. 움직이면 더 아프고 NRS 6점입니다."`,
+                    O: "x-ray상 Rt. Femur fracture 확인됨\nBP 130/80mmHg\nHR 82회/min",
+                    A: "Rt. Femur fracture",
+                    P: "NPO 유지한다.\nCBC, coagulation, chest X-ray, ECG 등 수술 전 검사 결과 확인한다.\nORIF 시행 예정으로 수술 방법 및 위험성 설명 후 동의서 작성 확인함.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: ["이상 없음"],
+                    category: "이상 없음",
+                    explain: "골절 통증 및 수술 f/u 프로토콜, NPO 지침 및 다각도 수술 전 검사 리스트 확인이 정합하게 완수되었습니다.",
+                    correct: "이상 없음"
+                },
+                {
+                    id: 218,
+                    originStage: 3,
+                    patientNo: "27123418",
+                    date: "2026-07-18 13:30",
+                    S: `"수술 전에 설명 들었고 수술 진행 원합니다."`,
+                    O: "x-ray상 Rt. Femur fracture 확인됨\nV/S stable",
+                    A: "Rt. Femur fracture",
+                    P: "금일 ORIF 시행 예정이다.\nNPO 유지한다.\nCBC, coagulation, chest X-ray, ECG 등 수술 전 검사 결과 확인한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: ["안전/설명 기록 오류", "모호한 표현 사용"],
+                    category: "안전/설명 기록 오류 / 모호한 표현",
+                    explain: "수술 예정인데 경과기록에 수술 동의서 작성 및 설명 확인 기록 없음\nV/S stable → 실제 활력징후 수치 없이 기록한 모호한 표현",
+                    correct: "O: X-ray상 Rt. Femur fracture 확인됨. BP 120/80 mmHg, HR 72, BT 36.5\nP: 금일 ORIF 수술 예정으로 NPO 상태 재차 확인함. 수술동의서 획득 확인 완료. 수술전 환자 검사 결과를 종합 추적함."
+                },
+                {
+                    id: 219,
+                    originStage: 3,
+                    patientNo: "27123419",
+                    date: "2026-07-18 14:00",
+                    S: `"수혈 받는다고 설명 들었습니다."`,
+                    O: "Hb 7.2g/dL\nPRBC 2unit 투여 예정\nBP 120/70mmHg",
+                    A: "Anemia",
+                    P: "수혈 시행한다.\n수혈 후 상태 확인한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: ["SOAP 분류 오류", "P 오류", "안전/설명 기록 오류"],
+                    category: "SOAP 분류 / P 오류 / 안전/설명 기록 오류",
+                    explain: "SOAP 분류 오류: 'PRBC 2unit 투여 예정'은 치료 계획으로 O가 아닌 P에 기재해야 정석입니다.\nP 오류: '수혈 시행', '수혈 후 확인'은 의료 과실을 방지하기 위한 혈액 확인 절차 및 이상반응 모니터링 세부 항목이 소실되었습니다.\n안전/설명 기록 오류: 고위험 혈액 제제 투여 필수 수칙인 수혈 동의서 징구 기록이 결락되었습니다.",
+                    correct: "O: Hb 7.2g/dL, BP 120/70mmHg\nP: Packed RBC 2units 수혈 예정. 수혈 전 수혈동의서 취득 상태 확인함. 두 명의 의료진이 혈액팩 교차 확인 수행함. 수혈 개시 후 15분간 이상반응 추적 예정."
+                },
+                {
+                    id: 220,
+                    originStage: 3,
+                    patientNo: "27123420",
+                    date: "2026-07-18 14:30",
+                    S: `"오늘 아침부터 왼쪽 다리에 힘이 빠지고 걷기가 힘들어요."`,
+                    O: "Left leg motor power 3/5\nBrain MRI에서 right MCA infarction 확인됨\nV/S stable",
+                    A: "Cerebral infarction",
+                    P: "뇌경색 치료한다.\ntPA 투여한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: ["P 오류", "모호한 표현 사용"],
+                    category: "P 오류 / 모호한 표현",
+                    explain: "P 오류: 뇌혈관 초급성기 용해제 tPA 투약 시의 주입 속도, 용량, ICP 증가 관찰 등 불안정한 요소를 제거하지 못했습니다.\n모호한 표현 사용: 'V/S stable'은 미실측으로 안전 기록 의무에 도피적인 단어를 썼습니다.",
+                    correct: "O: Left leg motor power 3/5, Brain MRI에서 right MCA infarction 확인됨, BP 160/90, HR 88, BT 36.6\nP: tPA 0.9mg/kg 정맥 투여 지시. 투약 중 15분 간격으로 혈압 및 NIHSS 신경학적 평가 추적 시행."
+                },
+                {
+                    id: 221,
+                    originStage: 3,
+                    patientNo: "27123421",
+                    date: "2026-07-18 15:00",
+                    S: `"검사한다고 해서 조영제 사용 설명 들었습니다."`,
+                    O: "Abdominal CT 시행예정\nCreatinine 1.0mg/dL\nBP 120/70mmHg",
+                    A: "Abdominal mass",
+                    P: "조영제 사용하여 검사한다.\n결과 확인한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: ["SOAP 분류 오류", "P 오류", "안전/설명 기록 오류"],
+                    category: "SOAP 분류 / P 오류 / 안전/설명 기록 오류",
+                    explain: "SOAP 분류 오류: 'Abdominal CT 시행예정'은 치료 계획(P)에 해당합니다.\nP 오류: 조영제 부작용(쇼크, 가려움) 감시 및 주입 전 신사구체 여과율(Creatinine) 확인 연계 지침이 소실되었습니다.\n안전/설명 기록 오류: 조영제 부작용 사전 설명 동의서 및 서명 기록 누락으로 법적 보호를 받지 못합니다.",
+                    correct: "O: Creatinine 1.0mg/dL, BP 120/70mmHg\nP: Abdominal CT (with contrast) 시행 예정. 조영제 부작용 사전 설명서 및 동의서 취득 확인함. 검사 후 수분 섭취를 강력히 장려하고 급성 알레르기 양상 감시."
+                },
+                {
+                    id: 222,
+                    originStage: 3,
+                    patientNo: "27123422",
+                    date: "2026-07-18 15:30",
+                    S: `"수술한 부위가 아프고 움직이면 더 아파요. NRS 7점입니다."`,
+                    O: "수술 부위 발적 없음\n삼출물 없음\nBT 36.7℃",
+                    A: "Postoperative pain",
+                    P: "Tramadol 투여한다.\npain care 시행한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: ["P 오류", "모호한 표현 사용"],
+                    category: "P 오류 / 모호한 표현",
+                    explain: "P 오류: Tramadol 투약 계획의 주입 규격(용량, 경로)이 없습니다.\n모호한 표현 사용: 'pain care'는 구체성 없는 모호한 단어입니다.",
+                    correct: "P: 처방된 Tramadol 50mg IV PRN 투여함. 30분 뒤 통증 강도(NRS) 재평가 예정."
+                },
+                {
+                    id: 223,
+                    originStage: 3,
+                    patientNo: "27123423",
+                    date: "2026-07-18 16:00",
+                    S: `"어제부터 열이 나고 몸이 춥게 느껴져요."`,
+                    O: "BT 38.8℃\nWBC 15,000/mm³\nCRP 상승",
+                    A: "Infection",
+                    P: "mild fever 치료한다.\n항생제 투여한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: ["P 오류", "모호한 표현 사용"],
+                    category: "P 오류 / 모호한 표현",
+                    explain: "P 오류: 고열 환자의 항생제 처방 계획에 구체적 약물명, 용량, 경로가 모두 결여되었습니다.\n모호한 표현 사용: 실측 BT 38.8℃인 고열 상태를 계획에 'mild fever'로 축소하여 기술하는 등 모호한 정황을 썼습니다.",
+                    correct: "P: 처방된 Ceftriaxone 2g IV 투여. BT 38.5℃ 이상 시 처방 Acetaminophen 650mg PO 즉시 투약 및 2시간 뒤 BT 재측정."
+                },
+                {
+                    id: 224,
+                    originStage: 3,
+                    patientNo: "27123424",
+                    date: "2026-07-19 09:00",
+                    S: `"오른쪽 무릎이 아파요."`,
+                    O: "내원 2일 전 계단에서 넘어짐\nKnee MRI에서 ligament injury 확인됨\nROM 제한 있음",
+                    A: "Right knee ligament injury",
+                    P: "보조기 착용한다.\n외래 추적 예정이다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: ["SOAP 분류 오류", "S 오류"],
+                    category: "SOAP 분류 / S 오류",
+                    explain: "SOAP 분류 오류: '내원 2일 전 넘어짐'의 병력 기술은 O가 아닌 S(현병력 진술)에 속해야 마땅합니다.\nS 오류: 통증의 발생 경위와 강도(NRS)가 완전히 소실되어 주관 자료가 텅 비어있습니다.",
+                    correct: "S: \"이틀 전 계단에서 삐끗한 후 오른쪽 슬관절 부위가 뻐근하게 아픕니다 (통증 NRS 5점, 가동 제한 발생).\"\nO: Knee MRI상 ligament injury 확인됨, ROM 제한 관찰됨."
+                },
+                {
+                    id: 225,
+                    originStage: 3,
+                    patientNo: "27123425",
+                    date: "2026-07-19 09:30",
+                    S: `"숨이 차서 왔어요."`,
+                    O: "PMH: Hypertension, Diabetes mellitus\nSpO₂ 88%\nChest X-ray에서 pneumonia 확인됨",
+                    A: "Pneumonia",
+                    P: "O₂ 투여한다.\n항생제 치료한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: ["S 오류", "SOAP 분류 오류", "P 오류"],
+                    category: "S 오류 / SOAP 분류 / P 오류",
+                    explain: "S 오류: 증상 발생 시점, 양상, 위치, 지속시간 중 2가지 이상 기록해야함.\nSOAP 분류 오류: PMH(고혈압, 당뇨)는 환자의 과거력으로 S에 기록해야 함.\nP 오류: O₂ 투여, 항생제 치료 계획이 구체적이지 않음. 산소 투여 방법/유량, 항생제 계획 등 명확한 기록 필요.",
+                    correct: "S: \"가슴이 가쁘고 조여들며 헐떡입니다. 고혈압과 당뇨 과거력이 있습니다.\"\nO: SpO₂ 88% (Room Air), Chest X-ray 상 pneumonia 확인됨\nP: O₂ 3L/min nasal cannula 적용하여 SpO₂ 95% 이상으로 조절함. 처방 Ceftriaxone 2g IV 투여 개시."
+                },
+                {
+                    id: 226,
+                    originStage: 3,
+                    patientNo: "27123426",
+                    date: "2026-07-19 10:00",
+                    S: `"윗배가 어제부터 꼬이는것처럼 아파요. NRS 7점입니다."\n"예전에 위 수술받은 적 있습니다."`,
+                    O: "PSH: Gastrectomy 5년 전 시행\nAbdominal CT 예정\nBP 125/80mmHg\nmild fever",
+                    A: "Abdominal pain",
+                    P: "Abdominal CT 판독 결과 확인 후 원인 평가 및 치료 방향 결정한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: ["SOAP 분류 오류", "모호한 표현 사용"],
+                    category: "SOAP 분류 / 모호한 표현",
+                    explain: "SOAP 분류 오류: PSH(과거 수술력)는 S에 들어가야 하며, Abdominal CT 예정은 계획이므로 P에 분할되어야 하나 모두 O에 오기입되었습니다.\n모호한 표현 사용: 'mild fever'는 발열 상태를 수치 없이 비객관적으로 기술한 모호한 단어입니다.",
+                    correct: "S: \"윗배가 어제부터 꼬이는 것처럼 아프고 NRS 7점입니다. 5년 전 위절제술 수술(Gastrectomy)을 받았습니다.\"\nO: BP 125/80mmHg, BT 37.8℃\nP: 처방된 복부 조영 CT 검사를 시행 예정이며, CT 검사 결과를 확인하여 치료 방향 결정함."
+                },
+                {
+                    id: 227,
+                    originStage: 3,
+                    patientNo: "27123427",
+                    date: "2026-07-19 10:30",
+                    S: `"3일 전부터 오른쪽 발목이 붓고 아파요."`,
+                    O: "Rt ankle swelling 관찰됨\nX-ray상 fracture 확인됨\nPMH: Hypertension",
+                    A: "Right ankle fracture",
+                    P: "ORIF 시행 예정으로 수술 설명 후 동의서 작성 완료함.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: ["SOAP 분류 오류", "S 오류"],
+                    category: "SOAP 분류 / S 오류",
+                    explain: "SOAP 분류 오류: 기왕력인 PMH(Hypertension)는 S에 들어가야 합니다.\nS 오류: 주호소만 있고 환자의 아픈 양상이나 척도(NRS)가 결락되어 있습니다.",
+                    correct: "S: \"오른쪽 발목 부위가 부어오르고 디디면 자지러지게 아픕니다 (NRS 6점). 고혈압 병력이 있습니다.\"\nO: Rt ankle swelling 관찰됨, X-ray상 fracture 확인됨"
+                },
+                {
+                    id: 228,
+                    originStage: 3,
+                    patientNo: "27123428",
+                    date: "2026-07-19 11:00",
+                    S: `"수술 부위가 따끔거리고 아픕니다."`,
+                    O: "발적 없음, 삼출물 없음",
+                    A: "수술 부위 회복 중",
+                    P: "S/O 시행한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: ["S 오류", "비표준 표현 사용"],
+                    category: "S 오류 / 비표준 표현",
+                    explain: "S 오류: 상처 아픔을 호소하는 S에 NRS 통증 척도가 빠져있습니다.\n비표준 표현 사용: 'S/O'는 Stitch Out(실밥 제거)의 임상 비표준 은어로 정식 기록용어로 맞지 않습니다.",
+                    correct: "S: \"수술 부위가 가끔 따끔거리지만 거의 안 아픕니다 (통증 NRS 1점).\"\nP: 처방에 의거하여 금일 수술 부위 실밥 제거(Stitch Out)를 시행한다."
+                },
+                {
+                    id: 229,
+                    originStage: 3,
+                    patientNo: "27123429",
+                    date: "2026-07-19 11:30",
+                    S: `"상처는 많이 좋아졌어요."`,
+                    O: "금일 T/S/O 시행 예정",
+                    A: "상처 회복 중",
+                    P: "수술부위 단순 드레싱 유지한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: ["SOAP 분류 오류", "비표준 표현 사용"],
+                    category: "SOAP 분류 / 비표준 표현",
+                    explain: "SOAP 분류 오류: 'T/S/O 시행 예정'은 처방 계획이므로 P에 기재해야 합니다.\n비표준 표현 사용: 'T/S/O'는 Total Stitch Out(모든 실밥 제거)의 부적절한 임상 약칭 슬랭입니다.",
+                    correct: "O: 상처 벌어짐 없음, 삼출물 관찰되지 않음.\nP: 금일 수술 부위의 모든 실밥 제거(Total Stitch Out)를 시행하며 단순 소독 유지함."
+                },
+                {
+                    id: 230,
+                    originStage: 3,
+                    patientNo: "27123430",
+                    date: "2026-07-19 13:00",
+                    S: `"상처 부위가 아픕니다."`,
+                    O: "발적 없음",
+                    A: "회복 중",
+                    P: "Dx 시행한다.",
+                    choices: STAGE3_UNIFIED_CHOICES,
+                    answer: ["S 오류", "비표준 표현 사용"],
+                    category: "S 오류 / 비표준 표현",
+                    explain: "S 오류: 주관적 통증에 대한 NRS 강도가 소실되어 부적격합니다.\n비표준 표현 사용: 'Dx'는 임상 소독 드레싱(Dressing)으로 오인해 많이 쓰으나, 공식적으로는 Diagnosis(진단)를 의미하는 약어이므로 혼란을 초래하는 오류 표기입니다.",
+                    correct: "S: \"상처 부위 드레싱 교환 시 가볍게 따끔거리는 양상입니다 (NRS 1점).\"\nP: 상처 부위 소독 및 단순 드레싱(Simple Dressing) 교환을 시행한다."
+                }
+            ]
+        };
+
+        // ------------------------------------------
+        // [STREAMING_CHUNK: Initializing state variables]
+        // ------------------------------------------
+        let player = {
+            name: "미정",
+            currentStage: 1,
+            currentQuestionIndex: 0,
+            scores: { stage1: 0, stage2: 0, stage3: 0, stage4: 0 },
+            currentQuestionsList: [],
+            attempts: 1
+        };
+
+        let wrongList = []; // 오답 기록소 { stage: N, id: Q_ID, userChoice: "...", stage4Passed: false }
+        let selectedChecks = []; // 선택된 오류 체크 목록
+
+        // ------------------------------------------
+        // [게임 실행 함수 라이브러리]
+        // ------------------------------------------
+
+        function randomQuestions(arr, count) {
+            let shuffled = [...arr];
+            for (let i = shuffled.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+            }
+            return shuffled.slice(0, Math.min(count, arr.length));
+        }
+
+        function startGame() {
+            const inputName = document.getElementById("input-username").value.trim();
+            const inputPin = document.getElementById("input-pin").value.trim();
+
+            if (!inputName) {
+                showModal("성명 미기입", "감사자 성명 또는 고유 사번을 기재하셔야 접속이 가능합니다.", "bg-amber-600", "fa-user-pen");
+                return;
+            }
+            if (!/^\d{4}$/.test(inputPin)) {
+                showModal("비밀번호 요건 미달", "비밀번호는 반드시 숫자 4자리여야 합니다.", "bg-amber-600", "fa-key");
+                return;
+            }
+
+            initAudio();
+
+            const db = getDatabase();
+            const pinHash = simpleHash(inputPin);
+
+            if (db[inputName]) {
+                // 기존 회원 로그인 처리
+                if (db[inputName].passwordHash !== pinHash) {
+                    showModal("비밀번호 불일치", "등록된 성명/사번과 비밀번호가 일치하지 않습니다.", "bg-rose-600", "fa-lock");
+                    return;
+                }
+                
+                // 로그인 성공 후 정보 복원
+                player.name = inputName;
+                player.attempts = (db[inputName].attempts || 0) + 1;
+                player.scores = db[inputName].scores || { stage1: 0, stage2: 0, stage3: 0, stage4: 0 };
+                wrongList = db[inputName].wrongList || [];
+                
+                // Attempts 수치 강제 적용
+                db[inputName].attempts = player.attempts;
+                saveDatabase(db);
+                
+                showModal("EMR 시스템 복원 성공", `${player.name} 감사관님의 이전 시뮬레이션 데이터를 복원 완료했습니다.`, "bg-blue-600", "fa-hospital-user");
+            } else {
+                // 신규 회원 가입 처리
+                db[inputName] = {
+                    passwordHash: pinHash,
+                    attempts: 1,
+                    scores: { stage1: 0, stage2: 0, stage3: 0, stage4: 0 },
+                    wrongList: [],
+                    certs: []
+                };
+                saveDatabase(db);
+
+                player.name = inputName;
+                player.attempts = 1;
+                player.scores = { stage1: 0, stage2: 0, stage3: 0, stage4: 0 };
+                wrongList = [];
+                
+                showModal("보안 계정 생성 완료", `${player.name} 감사관님의 신규 보안 자격증명 등록 및 자동 로그인이 완료되었습니다.`, "bg-emerald-600", "fa-user-shield");
+            }
+
+            // UI 갱신 및 접속 전환
+            document.querySelectorAll(".name-placeholder").forEach(el => el.textContent = player.name);
+            document.getElementById("user-display-name").classList.remove("hidden");
+            document.getElementById("btn-logout").classList.remove("hidden");
+            document.getElementById("btn-history").classList.remove("hidden");
+            
+            document.getElementById("screen-intro").classList.add("hidden");
+            document.getElementById("screen-game").classList.remove("hidden");
+            
+            // 실시간 오답카운터 갱신
+            const wrongDisplay = document.getElementById("wrong-count-display");
+            if (wrongDisplay) wrongDisplay.textContent = wrongList.length;
+
+            updateLiveScores();
+            loadStage(1);
+        }
+
+        function logout() {
+            syncUserData();
+
+            // 세션 리셋
+            player = {
+                name: "미정",
+                currentStage: 1,
+                currentQuestionIndex: 0,
+                scores: { stage1: 0, stage2: 0, stage3: 0, stage4: 0 },
+                currentQuestionsList: [],
+                attempts: 1
+            };
+            wrongList = [];
+            selectedChecks = [];
+
+            // 폼 필드 비우기
+            document.getElementById("input-username").value = "";
+            document.getElementById("input-pin").value = "";
+
+            // UI 숨김 제어
+            document.getElementById("user-display-name").classList.add("hidden");
+            document.getElementById("btn-logout").classList.add("hidden");
+            document.getElementById("btn-history").classList.add("hidden");
+            document.getElementById("screen-result").classList.add("hidden");
+            document.getElementById("screen-game").classList.add("hidden");
+            document.getElementById("screen-intro").classList.remove("hidden");
+
+            const wrongDisplay = document.getElementById("wrong-count-display");
+            if (wrongDisplay) wrongDisplay.textContent = "0";
+
+            updateLiveScores();
+            showModal("로그아웃 완료", "의무기록 검열 세션이 안전하게 수납되고 초기화되었습니다.", "bg-blue-600", "fa-power-off");
+        }
+
+        function syncUserData() {
+            if (!player.name || player.name === "미정") return;
+            const db = getDatabase();
+            if (db[player.name]) {
+                db[player.name].scores = player.scores;
+                db[player.name].wrongList = wrongList;
+                db[player.name].attempts = player.attempts;
+                saveDatabase(db);
+            }
+        }
+
+        // ------------------------------------------
+        // [STREAMING_CHUNK: Defining EMR render systems]
+        // ------------------------------------------
+        function loadStage(stageNum) {
+            player.currentStage = stageNum;
+            player.currentQuestionIndex = 0;
+            selectedChecks = [];
+
+            const stageBadge = document.getElementById("stage-badge");
+            if (stageBadge) {
+                if (stageNum === 1) {
+                    stageBadge.className = "px-2 py-0.5 bg-blue-500/20 text-blue-400 border border-blue-500/30 text-[10px] font-bold rounded";
+                    stageBadge.textContent = "STAGE 1";
+                } else if (stageNum === 2) {
+                    stageBadge.className = "px-2 py-0.5 bg-indigo-500/20 text-indigo-400 border border-indigo-500/30 text-[10px] font-bold rounded";
+                    stageBadge.textContent = "STAGE 2";
+                } else if (stageNum === 3) {
+                    stageBadge.className = "px-2 py-0.5 bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-[10px] font-bold rounded";
+                    stageBadge.textContent = "STAGE 3";
+                } else if (stageNum === 4) {
+                    stageBadge.className = "px-2 py-0.5 bg-rose-500/20 text-rose-400 border border-rose-500/30 text-[10px] font-bold rounded";
+                    stageBadge.textContent = "STAGE 4";
+                }
+            }
+
+            if (stageNum === 1) {
+                player.currentQuestionsList = randomQuestions(questionBank.stage1, 5); 
+            } else if (stageNum === 2) {
+                player.currentQuestionsList = randomQuestions(questionBank.stage2, 10);
+            } else if (stageNum === 3) {
+                player.currentQuestionsList = randomQuestions(questionBank.stage3, 10);
+            } else if (stageNum === 4) {
+                let uniqueWrongQ = [];
+                wrongList.forEach(wItem => {
+                    let qObj = null;
+                    if (wItem.stage === 1) qObj = questionBank.stage1.find(q => q.id === wItem.id);
+                    if (wItem.stage === 2) qObj = questionBank.stage2.find(q => q.id === wItem.id);
+                    if (wItem.stage === 3) qObj = questionBank.stage3.find(q => q.id === wItem.id);
+                    
+                    if (qObj && !uniqueWrongQ.some(e => e.id === qObj.id)) {
+                        let clonedObj = JSON.parse(JSON.stringify(qObj));
+                        clonedObj.originStage = wItem.stage;
+                        uniqueWrongQ.push(clonedObj);
+                    }
+                });
+
+                if (uniqueWrongQ.length === 0) {
+                    showModal("프리패스 통과", "검열 오진이 단 한 개도 존재하지 않습니다! 복습 면제 처리되어 결과 창으로 직접 점프합니다.", "bg-emerald-600", "fa-shield-heart");
+                    setTimeout(() => { goResultPage(); }, 1600);
+                    return;
+                }
+                player.currentQuestionsList = uniqueWrongQ;
+            }
+
+            displayQuestion();
+        }
+
+        function renderSOAPCard(currentQ) {
+            document.getElementById("info-qid").textContent = `Q-${currentQ.id}`;
+            document.getElementById("patient-no-label").textContent = currentQ.patientNo || "PT-25123456";
+            document.getElementById("record-date-label").textContent = currentQ.date || "2026-07-09 09:10";
+            
+            document.getElementById("split-s").textContent = currentQ.S;
+            document.getElementById("split-o").innerHTML = currentQ.O.replace(/\n/g, "<br>");
+            document.getElementById("split-a").textContent = currentQ.A;
+            document.getElementById("split-p").innerHTML = currentQ.P.replace(/\n/g, "<br>");
+        }
+
+        function displayQuestion() {
+            const qIndex = player.currentQuestionIndex;
+            const totalQ = player.currentQuestionsList.length;
+            const currentQ = player.currentQuestionsList[qIndex];
+
+            const progressBadge = document.getElementById("stage-progress-text");
+            if (progressBadge) {
+                progressBadge.textContent = `${qIndex + 1}/${totalQ}`;
+            }
+
+            renderSOAPCard(currentQ);
+
+            const stampElement = document.getElementById("stamp");
+            if (stampElement) stampElement.classList.add("hidden");
+            
+            const waitView = document.getElementById("feedback-wait-view");
+            const feedbackPanel = document.getElementById("feedback-panel");
+            if (waitView) waitView.classList.remove("hidden");
+            if (feedbackPanel) feedbackPanel.classList.add("hidden");
+            
+            const interactionPanel = document.getElementById("interaction-panel");
+            if (interactionPanel) interactionPanel.classList.remove("hidden");
+
+            const effectiveStage = (player.currentStage === 4) ? currentQ.originStage : player.currentStage;
+            const isStage1 = (effectiveStage === 1);
+            
+            const st1Panel = document.getElementById("interaction-stage1");
+            const checksPanel = document.getElementById("interaction-checks");
+            const boardTitle = document.getElementById("decision-board-title");
+
+            if (player.currentStage === 4) {
+                boardTitle.innerHTML = `<span class="text-rose-400 font-extrabold flex items-center gap-1.5"><i class="fa-solid fa-arrows-spin animate-spin"></i> 🔄 재검열 대상 [Stage ${currentQ.originStage} 문제]</span>`;
+            } else {
+                boardTitle.innerHTML = `<i class="fa-solid fa-stamp text-blue-500"></i> AUDITOR DECISION BOARD`;
+            }
+
+            if (isStage1) {
+                if (st1Panel) {
+                    st1Panel.classList.remove("hidden");
+                    const st1Instruction = document.getElementById("stage1-instruction");
+                    if (st1Instruction) {
+                        st1Instruction.textContent = "통과 또는 보류를 선택하세요.";
+                    }
+                }
+                if (checksPanel) checksPanel.classList.add("hidden");
+            } else {
+                if (st1Panel) st1Panel.classList.add("hidden");
+                if (checksPanel) checksPanel.classList.remove("hidden");
+            }
+
+            if (!isStage1) {
+                selectedChecks = [];
+                renderCheckboxes(currentQ);
+                updateSubmitButtonStatus();
+            }
+        }
+
+        function renderCheckboxes(currentQ) {
+            const container = document.getElementById("error-options-container");
+            if (!container) return;
+            container.innerHTML = "";
+
+            const effectiveStage = (player.currentStage === 4) ? currentQ.originStage : player.currentStage;
+            const isStage3 = (effectiveStage === 3);
+            const instruction = document.getElementById("checkbox-instruction");
+            
+            let requiredSelections = 1;
+            if (isStage3) {
+                requiredSelections = Array.isArray(currentQ.answer) ? currentQ.answer.length : 2;
+            }
+
+            if (instruction) {
+                if (player.currentStage === 4) {
+                    if (effectiveStage === 2) {
+                        instruction.textContent = "가장 적절한 오류 1개를 선택하세요.";
+                    } else if (effectiveStage === 3) {
+                        instruction.textContent = `오류를 ${requiredSelections}개 선택하세요.`;
+                    }
+                } else {
+                    instruction.textContent = isStage3 
+                        ? `오류 원인을 기소하세요 (${requiredSelections}개 선택)` 
+                        : "오류 원인을 기소하세요 (1개 선택)";
+                }
+            }
+            
+            const choicesList = currentQ.choices || STAGE3_UNIFIED_CHOICES;
+
+            choicesList.forEach(opt => {
+                const isSelected = selectedChecks.includes(opt);
+                const blockDiv = document.createElement("div");
+                
+                blockDiv.className = `flex items-center p-2 rounded-lg border cursor-pointer select-none transition-all duration-150 ${
+                    isSelected 
+                    ? "bg-blue-950/70 border-blue-500 text-blue-300 font-bold" 
+                    : "bg-slate-950/40 border-slate-800/80 text-slate-400 hover:bg-slate-850"
+                }`;
+                
+                blockDiv.onclick = () => {
+                    toggleCheckboxOption(opt, currentQ);
+                };
+
+                blockDiv.innerHTML = `
+                    <div class="flex items-center w-full">
+                        <input type="checkbox" value="${opt}" ${isSelected ? 'checked' : ''} class="mr-2 text-blue-500 rounded focus:ring-0 focus:ring-offset-0 cursor-pointer pointer-events-none">
+                        <span class="text-[11px]">${opt}</span>
+                    </div>
+                `;
+
+                container.appendChild(blockDiv);
+            });
+
+            const selCounter = document.getElementById("selected-counter");
+            if (selCounter) {
+                selCounter.textContent = `${selectedChecks.length}개`;
+            }
+        }
+
+        function toggleCheckboxOption(opt, currentQ) {
+            const effectiveStage = (player.currentStage === 4) ? currentQ.originStage : player.currentStage;
+            const isStage3 = (effectiveStage === 3);
+            
+            let requiredSelections = 1;
+            if (isStage3) {
+                requiredSelections = Array.isArray(currentQ.answer) ? currentQ.answer.length : 2;
+            }
+
+            const index = selectedChecks.indexOf(opt);
+            if (index > -1) {
+                selectedChecks.splice(index, 1);
+            } else {
+                if (isStage3) {
+                    if (selectedChecks.length >= requiredSelections) {
+                        selectedChecks.shift();
+                    }
+                    selectedChecks.push(opt);
+                } else {
+                    selectedChecks = [opt];
+                }
+            }
+            renderCheckboxes(currentQ);
+            updateSubmitButtonStatus();
+        }
+
+        function updateSubmitButtonStatus() {
+            const btn = document.getElementById("btn-submit-answer");
+            if (!btn) return;
+            const qIndex = player.currentQuestionIndex;
+            const currentQ = player.currentQuestionsList[qIndex];
+            
+            const effectiveStage = (player.currentStage === 4) ? currentQ.originStage : player.currentStage;
+            const isStage3 = (effectiveStage === 3);
+
+            let requiredSelections = 1;
+            if (isStage3) {
+                requiredSelections = Array.isArray(currentQ.answer) ? currentQ.answer.length : 2;
+            }
+            
+            btn.disabled = (selectedChecks.length !== requiredSelections);
+        }
+
+        // ------------------------------------------
+        // [STREAMING_CHUNK: Loading stamp animations]
+        // ------------------------------------------
+        function stamp(type) {
+            let s = document.getElementById("stamp");
+            if (!s) return;
+            
+            let cleanType = type.replace(/\s+/g, "");
+            let borderCls = "border-rose-600 text-rose-600 shadow-rose-500/20";
+            if (cleanType === "통과" || cleanType === "APPROVED") {
+                borderCls = "border-emerald-600 text-emerald-600 shadow-emerald-500/20";
+            }
+
+            s.innerHTML = `
+                <div class="px-6 py-3 border-[8px] text-3xl font-black rounded-2xl transform bg-white/95 text-center stamp-active ${borderCls}">
+                    <div>${type}</div>
+                    <div class="text-[10px] font-bold mt-0.5 tracking-widest text-slate-400">쾅!!</div>
+                </div>
+            `;
+            
+            s.classList.remove("hidden");
+            playSound('stamp');
+
+            const paper = document.getElementById("emr-chart-paper");
+            if (paper) {
+                paper.classList.add("shake-active");
+                setTimeout(() => {
+                    paper.classList.remove("shake-active");
+                }, 300);
+            }
+        }
+
+        function saveWrong(stage, id, userChoice) {
+            if (!wrongList.some(item => item.stage === stage && item.id === id)) {
+                wrongList.push({ stage: stage, id: id, userChoice: userChoice, stage4Passed: false });
+            }
+            const wrongDisplay = document.getElementById("wrong-count-display");
+            if (wrongDisplay) {
+                wrongDisplay.textContent = wrongList.length;
+            }
+            syncUserData();
+        }
+
+        function submitStage1(userApproval) {
+            const currentQ = player.currentQuestionsList[player.currentQuestionIndex];
+            const correctPassState = (currentQ.answer === "통과");
+            const isCorrect = (userApproval === correctPassState);
+
+            stamp(userApproval ? "통 과" : "보 류");
+
+            setTimeout(() => {
+                if (isCorrect) {
+                    playSound('correct');
+                    if (player.currentStage === 4) {
+                        player.scores.stage4 += 1;
+                        let wrongItem = wrongList.find(w => w.stage === currentQ.originStage && w.id === currentQ.id);
+                        if (wrongItem) wrongItem.stage4Passed = true;
+                    } else {
+                        player.scores.stage1 += 1;
+                    }
+                    showFeedback(true, "완벽한 기록 스크리닝 성공!", "안심하고 병원 일지에 서명할 수 있도록 정확히 식별했습니다.", currentQ, userApproval ? "통과" : "보류");
+                } else {
+                    playSound('error');
+                    if (player.currentStage === 4) {
+                        let wrongItem = wrongList.find(w => w.stage === currentQ.originStage && w.id === currentQ.id);
+                        if (wrongItem) wrongItem.stage4Passed = false;
+                        showFeedback(false, "재조사 오류 진단 보류", "이 기록의 임상 지표는 다시 심사를 거쳐야 할 고위험 대상입니다.", currentQ, userApproval ? "통과" : "보류");
+                    } else {
+                        saveWrong(1, currentQ.id, userApproval ? "통과" : "보류");
+                        showFeedback(false, "검열 식별 오진 발생", "이 기록은 원내 기준에 위반되거나 수치가 누락된 대상이었습니다.", currentQ, userApproval ? "통과" : "보류");
+                    }
+                }
+                updateLiveScores();
+                syncUserData();
+            }, 400);
+        }
+
+        function submitMultiCheckAnswer() {
+            const currentQ = player.currentQuestionsList[player.currentQuestionIndex];
+            const effectiveStage = (player.currentStage === 4) ? currentQ.originStage : player.currentStage;
+            const isStage3 = (effectiveStage === 3);
+            let isCorrect = false;
+
+            if (isStage3) {
+                const answersArray = Array.isArray(currentQ.answer) ? currentQ.answer : [currentQ.answer];
+                const matchAll = answersArray.every(ans => selectedChecks.includes(ans));
+                isCorrect = (matchAll && selectedChecks.length === answersArray.length);
+            } else {
+                isCorrect = (selectedChecks[0] === currentQ.answer);
+            }
+
+            if (isCorrect) {
+                playSound('correct');
+                if (player.currentStage === 4) {
+                    player.scores.stage4 += 1;
+                    let wrongItem = wrongList.find(w => w.stage === currentQ.originStage && w.id === currentQ.id);
+                    if (wrongItem) wrongItem.stage4Passed = true;
+                } else {
+                    if (player.currentStage === 2) player.scores.stage2 += 1;
+                    if (player.currentStage === 3) player.scores.stage3 += 1;
+                }
+
+                showFeedback(true, "오류 추적 조준 완료!", "의무기록 품질을 저하시키는 임상 지표 결함을 정확히 탐지하였습니다.", currentQ, selectedChecks.join(', '));
+            } else {
+                playSound('error');
+                if (player.currentStage === 4) {
+                    let wrongItem = wrongList.find(w => w.stage === currentQ.originStage && w.id === currentQ.id);
+                    if (wrongItem) wrongItem.stage4Passed = false;
+                    showFeedback(false, "재조사 오류 진단 보류", "이 기록의 임상 지표는 다시 심사를 거쳐야 할 고위험 대상입니다.", currentQ, selectedChecks.join(', '));
+                } else {
+                    saveWrong(player.currentStage, currentQ.id, selectedChecks.join(', '));
+                    showFeedback(false, "오류 지표 진단 오진", "선택하신 지표는 이 EMR 차트의 본래 결함 요지와 거리가 있습니다.", currentQ, selectedChecks.join(', '));
+                }
+            }
+
+            updateLiveScores();
+            syncUserData();
+        }
+
+        function updateLiveScores() {
+            const s1 = document.getElementById("score-stage1");
+            if (s1) s1.textContent = `${player.scores.stage1} / 5 점`;
+
+            const s2 = document.getElementById("score-stage2");
+            if (s2) s2.textContent = `${player.scores.stage2} / 10 점`;
+
+            const s3 = document.getElementById("score-stage3");
+            if (s3) s3.textContent = `${player.scores.stage3} / 10 점`;
+
+            const sum = player.scores.stage1 + player.scores.stage2 + player.scores.stage3;
+            const accum = document.getElementById("total-accum-score");
+            if (accum) accum.textContent = sum;
+        }
+
+        // ------------------------------------------
+        // [STREAMING_CHUNK: Rendering feedback layouts]
+        // ------------------------------------------
+        function showFeedback(isSuccess, title, summary, currentQ, myChoiceText) {
+            document.getElementById("interaction-panel").classList.add("hidden");
+            
+            const waitView = document.getElementById("feedback-wait-view");
+            if (waitView) waitView.classList.add("hidden");
+
+            const panel = document.getElementById("feedback-panel");
+            if (panel) panel.classList.remove("hidden");
+
+            const badge = document.getElementById("feedback-badge");
+            const titleEl = document.getElementById("feedback-title");
+            
+            if (isSuccess) {
+                if (badge) {
+                    badge.className = "px-2 py-0.5 bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded font-black text-[9px] uppercase";
+                    badge.textContent = "CORRECT";
+                }
+                if (titleEl) {
+                    titleEl.className = "font-bold text-emerald-400";
+                    titleEl.textContent = title;
+                }
+            } else {
+                if (badge) {
+                    badge.className = "px-2 py-0.5 bg-rose-500/20 text-rose-400 border border-rose-500/30 rounded font-black text-[9px] uppercase";
+                    badge.textContent = "INCORRECT";
+                }
+                if (titleEl) {
+                    titleEl.className = "font-bold text-rose-400";
+                    titleEl.textContent = title;
+                }
+            }
+            
+            const compareEl = document.getElementById("feedback-score-compare");
+            if (compareEl) {
+                const realAnswer = Array.isArray(currentQ.answer) ? currentQ.answer.join(', ') : currentQ.answer;
+                compareEl.innerHTML = `나의 답: <span class="text-rose-400 font-bold">${myChoiceText}</span> | 실제 정답: <span class="text-emerald-400 font-bold">${realAnswer}</span>`;
+            }
+
+            const explanationEl = document.getElementById("feedback-explanation");
+            if (explanationEl) {
+                explanationEl.textContent = currentQ.explain || currentQ.explanation || "";
+            }
+
+            const correctionEl = document.getElementById("feedback-correction");
+            if (correctionEl) {
+                correctionEl.innerHTML = currentQ.correct ? currentQ.correct.replace(/\n/g, "<br>") : "올바른 작성 내용이 제공되지 않았습니다.";
+            }
+        }
+
+        function nextQuestion() {
+            player.currentQuestionIndex += 1;
+            const totalQ = player.currentQuestionsList.length;
+
+            if (player.currentQuestionIndex < totalQ) {
+                displayQuestion();
+            } else {
+                if (player.currentStage === 1) {
+                    showModal("1단계 판독 관문 돌파", "수고하셨습니다. 이제 SOAP 개별 결함을 색출하는 2단계(단일 오류) 심사 업무에 도달합니다.", "bg-indigo-600", "fa-user-nurse");
+                    setTimeout(() => { loadStage(2); }, 1500);
+                } else if (player.currentStage === 2) {
+                    showModal("2단계 판독 관문 돌파", "탁월한 안목입니다! 이제 2개의 복합 하자가 교묘히 숨겨진 3단계(복합 오류) 심사를 시작합니다.", "bg-emerald-600", "fa-users-gear");
+                    setTimeout(() => { loadStage(3); }, 1500);
+                } else if (player.currentStage === 3) {
+                    showModal("3단계 감사 이수 완료", "의무기록 초동 감사가 끝났습니다. 이제 내가 앞서 놓쳐 누적된 오기록들을 소탕하는 4단계 복습 재시험을 개시합니다.", "bg-rose-600", "fa-magnifying-glass-chart");
+                    setTimeout(() => { loadStage(4); }, 1500);
+                } else if (player.currentStage === 4) {
+                    const st4Score = player.scores.stage4;
+                    const st4Total = player.currentQuestionsList.length;
+                    
+                    if (st4Score === st4Total) {
+                        player.scores.stage4Status = "PASS";
+                        showModal("4단계 재시험 전원 구조 완료", "오류 기록지들을 완전히 재정정하여 보강을 끝냈습니다! 최종 평가 성적표를 조회합니다.", "bg-cyan-600", "fa-award");
+                    } else {
+                        player.scores.stage4Status = "FAIL";
+                        showModal("보류 및 정정 요망", "일부 원천 결함을 완수하지 못해 완벽한 패스권 획득을 보류합니다. 결과창으로 향합니다.", "bg-amber-600", "fa-triangle-exclamation");
+                    }
+                    setTimeout(() => { goResultPage(); }, 1500);
+                }
+            }
+        }
+
+        function archiveCertificate() {
+            if (!player.name || player.name === "미정") return;
+            const db = getDatabase();
+            if (!db[player.name]) return;
+            
+            const totalScore = player.scores.stage1 + player.scores.stage2 + player.scores.stage3;
+            
+            let finalGrade = "재교육 필요";
+            if (totalScore >= 23) finalGrade = "수석 SOAP 검열관";
+            else if (totalScore >= 20) finalGrade = "SOAP 검열관";
+            else if (totalScore >= 17) finalGrade = "견습 검열관";
+
+            const today = new Date();
+            const yyyy = today.getFullYear();
+            const mm = String(today.getMonth() + 1).padStart(2, '0');
+            const dd = String(today.getDate()).padStart(2, '0');
+            const certDate = `${yyyy}-${mm}-${dd}`;
+
+            const stage4Total = wrongList.length;
+            const stage4PassedCount = wrongList.filter(item => item.stage4Passed).length;
+            const isAllOvercome = (stage4PassedCount === stage4Total || stage4Total === 0);
+            const stage4Status = isAllOvercome ? "PASS" : "FAIL";
+
+            const newCert = {
+                id: "cert_" + Date.now(),
+                date: certDate,
+                scores: JSON.parse(JSON.stringify(player.scores)),
+                wrongList: JSON.parse(JSON.stringify(wrongList)),
+                attempts: player.attempts,
+                gradeTitle: finalGrade,
+                stage4Status: stage4Status
+            };
+
+            if (!db[player.name].certs) db[player.name].certs = [];
+            db[player.name].certs.unshift(newCert);
+            
+            // 최근 20개까지만 보관하여 스토리지 한계 방어
+            if (db[player.name].certs.length > 20) {
+                db[player.name].certs.pop();
+            }
+
+            saveDatabase(db);
+        }
+
+        function goResultPage() {
+            document.getElementById("screen-game").classList.add("hidden");
+            document.getElementById("screen-result").classList.remove("hidden");
+
+            document.getElementById("result-user-name").textContent = player.name;
+
+            document.getElementById("result-score-stage1").textContent = `${player.scores.stage1} / 5 점`;
+            document.getElementById("result-score-stage2").textContent = `${player.scores.stage2} / 10 점`;
+            document.getElementById("result-score-stage3").textContent = `${player.scores.stage3} / 10 점`;
+
+            document.getElementById("bar-stage1").style.width = `${(player.scores.stage1 / 5) * 100}%`;
+            document.getElementById("bar-stage2").style.width = `${(player.scores.stage2 / 10) * 100}%`;
+            document.getElementById("bar-stage3").style.width = `${(player.scores.stage3 / 10) * 100}%`;
+
+            const st4Badge = document.getElementById("result-score-stage4");
+            if (player.scores.stage4Status === "PASS" || wrongList.length === 0) {
+                st4Badge.className = "px-2 py-0.5 bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded font-bold uppercase text-[8px]";
+                st4Badge.textContent = "PASS (오답 결함 마스터)";
+            } else {
+                st4Badge.className = "px-2 py-0.5 bg-rose-500/20 text-rose-400 border border-rose-500/30 rounded font-bold uppercase text-[8px]";
+                st4Badge.textContent = "FAIL (오답 재정정 실패 발생)";
+            }
+
+            const totalScore = player.scores.stage1 + player.scores.stage2 + player.scores.stage3;
+            const badgeContainer = document.getElementById("badge-container");
+            const gradeTitle = document.getElementById("grade-title");
+            const gradeDesc = document.getElementById("grade-desc");
+
+            let finalGrade = "재교육 필요";
+            let badgeHtml = '<i class="fa-solid fa-graduation-cap text-3xl text-rose-400"></i>';
+            let gradeColor = "border-rose-500 shadow-rose-500/10";
+            
+            if (totalScore >= 23) {
+                finalGrade = "수석 SOAP 검열관";
+                badgeHtml = '<i class="fa-solid fa-ribbon text-3xl text-yellow-400"></i>';
+                gradeColor = "border-yellow-500 shadow-yellow-500/20";
+                gradeDesc.textContent = "완벽한 모니터링 안목으로 병원의 임상 소통 및 법적 방어 능력을 최고 수준으로 끌어올리는 감사관입니다.";
+            } else if (totalScore >= 20) {
+                finalGrade = "SOAP 검열관";
+                badgeHtml = '<i class="fa-solid fa-medal text-3xl text-blue-400"></i>';
+                gradeColor = "border-blue-500 shadow-blue-500/15";
+                gradeDesc.textContent = "의료사고 및 소송 위협 속에서 환자 상태를 수치로 대변하는 든든한 법적 기록 체계를 완성할 수 있는 유능한 감사 인재입니다.";
+            } else if (totalScore >= 17) {
+                finalGrade = "견습 검열관";
+                badgeHtml = '<i class="fa-solid fa-shield text-3xl text-cyan-400"></i>';
+                gradeColor = "border-cyan-500 shadow-cyan-500/10";
+                gradeDesc.textContent = "기본 포맷에 대한 식견은 있으나, 다중 지표 혼용이나 안전 수칙 위반 시그널에 대한 직관을 보강하기 위해 주의 깊은 관찰 연습이 더 요구됩니다.";
+            } else {
+                finalGrade = "재교육 필요";
+                badgeHtml = '<i class="fa-solid fa-triangle-exclamation text-3xl text-rose-400"></i>';
+                gradeColor = "border-rose-500 shadow-rose-500/10";
+                gradeDesc.textContent = "차트 작성의 세부 객관적 수치 배제율이 높아 자칫 원내 의료 안전망 소통 저하를 야기할 수 있으므로 QI 기본 교육 보수를 권고합니다.";
+            }
+
+            badgeContainer.className = `w-20 h-20 bg-slate-900 rounded-full border-2 flex items-center justify-center my-2 shadow-lg ${gradeColor} mx-auto`;
+            badgeContainer.innerHTML = badgeHtml;
+            gradeTitle.textContent = finalGrade;
+
+            analyzeVulnerabilities();
+            
+            // 영구 아카이브 저장
+            archiveCertificate();
+            syncUserData();
+        }
+
+        function analyzeVulnerabilities() {
+            const list = document.getElementById("vulnerability-analysis");
+            list.innerHTML = "";
+
+            if (wrongList.length === 0) {
+                list.innerHTML = `
+                    <li class="flex items-center gap-1.5 text-emerald-400 font-bold text-[10px]">
+                        <i class="fa-solid fa-circle-check"></i>
+                        <span>단 1개의 기록 누락 없이 100% 무결점으로 통과하였습니다. 탁월합니다!</span>
+                    </li>
+                `;
+                return;
+            }
+
+            let countObj = {};
+            wrongList.forEach(wItem => {
+                let qObj = null;
+                if (wItem.stage === 1) qObj = questionBank.stage1.find(q => q.id === wItem.id);
+                if (wItem.stage === 2) qObj = questionBank.stage2.find(q => q.id === wItem.id);
+                if (wItem.stage === 3) qObj = questionBank.stage3.find(q => q.id === wItem.id);
+
+                if (qObj) {
+                    const cat = qObj.category || "포맷 누락";
+                    countObj[cat] = (countObj[cat] || 0) + 1;
+                }
+            });
+
+            Object.entries(countObj).sort((a, b) => b[1] - a[1]).forEach(([catName, freq]) => {
+                let tip = "";
+                if (catName.includes("S")) tip = "주관적 호소 기재 시 통증 강도(NRS)나 유발 요인을 구체적으로 묘사하세요.";
+                else if (catName.includes("O")) tip = "애매모호한 형용사를 삼가고 V/S, 신체검진, 검사 결과 수치를 객관적으로 확보하세요.";
+                else if (catName.includes("A")) tip = "객관적 자료를 무시하고 섣불리 단순 복통이나 피로로 오진하지 않도록 임상적 감별 추론 역량을 강화하세요.";
+                else if (catName.includes("P")) tip = "단순 '관찰한다' 식의 계획 대신 주치의 보고 여부, 투약 명칭, 용량, 경로 및 재평가 시점을 명시하세요.";
+                else if (catName.includes("안전")) tip = "중대 패닉 수치나 알레르기 수용체 금기 사항을 식별하여 안전 위해를 즉각 차단하세요.";
+                else if (catName.includes("비표준")) tip = "EMR에 'anti' 등 비표준 약어를 배제하고 정제된 표준 의학 용어를 사용하세요.";
+
+                const item = document.createElement("li");
+                item.className = "text-slate-300 text-[10px] leading-relaxed";
+                item.innerHTML = `<strong class="text-rose-400">[${catName} ${freq}회 위반]</strong>: ${tip}`;
+                list.appendChild(item);
+            });
+        }
+
+        // ------------------------------------------
+        // [STREAMING_CHUNK: High-Fidelity PDF/PNG Renderer Module]
+        // ------------------------------------------
+        function buildCertificateHTML(name, scores, certWrongList, attempts, date, gradeTitle) {
+            const totalScore = scores.stage1 + scores.stage2 + scores.stage3;
+            const s1Rate = Math.round((scores.stage1 / 5) * 100);
+            const s2Rate = Math.round((scores.stage2 / 10) * 100);
+            const s3Rate = Math.round((scores.stage3 / 10) * 100);
+            
+            const stage4Total = certWrongList.length;
+            const stage4PassedCount = certWrongList.filter(item => item.stage4Passed).length;
+            
+            const isAllOvercome = (stage4PassedCount === stage4Total || stage4Total === 0);
+            const finalPassStatus = isAllOvercome ? "수료 완료 (PASS)" : "보완 권고 (INCOMPLETE)";
+            const outcomeMessage = isAllOvercome ? "모든 오답을 극복했습니다." : "복습이 필요한 문제가 남아 있습니다.";
+
+            // FontAwesome CDN 로딩 샌드박스 우회를 위한 정교한 인라인 SVG 아이콘 벡터 템플릿 사용
+            const svgFileMedical = `<svg style="width: 110px; height: 140px; fill: #1e3a8a;" viewBox="0 0 384 512"><path d="M224 136V0H24C10.7 0 0 10.7 0 24v464c0 13.3 10.7 24 24 24h336c13.3 0 24-10.7 24-24V160H256c-17.7 0-32-14.3-32-32zM96 280c0-4.4 3.6-8 8-8h40v-40c0-4.4 3.6-8 8-8h16c4.4 0 8 3.6 8 8v40h40c4.4 0 8 3.6 8 8v16c0 4.4-3.6 8-8 8h-40v40c0 4.4-3.6 8-8 8h-16c-4.4 0-8-3.6-8-8v-40h-40c-4.4 0-8-3.6-8-8v-16zm288-168.3V128H256V0h16.3c6.4 0 12.5 2.5 17 7l93.7 93.7c4.5 4.5 7 10.6 7 17z"/></svg>`;
+            const svgChartLine = `<svg style="display: inline-block; width: 18px; height: 18px; fill: #1e3a8a; vertical-align: middle; margin-right: 6px;" viewBox="0 0 512 512"><path d="M496 384H64V80c0-8.8-7.2-16-16-16s-16 7.2-16 16v320c0 8.8 7.2 16 16 16h448c8.8 0 16-7.2 16-16s-7.2-16-16-16zm-313-91.3l85.9-85.9c6.2-6.2 16.4-6.2 22.6 0l90.5 90.5 78.1-104.2c5.3-7.1 1.7-17.1-7.1-17.1H368c-8.8 0-16 7.2-16 16s7.2 16 16 16h40.4l-49 65.3-90.5-90.5c-6.2-6.2-16.4-6.2-22.6 0l-97.4 97.4c-6.2 6.2-6.2 16.4 0 22.6s16.4 6.2 22.6 0z"/></svg>`;
+            const svgUserPen = `<svg style="display: inline-block; width: 14px; height: 14px; fill: #2563eb; vertical-align: middle; margin-right: 4px;" viewBox="0 0 640 512"><path d="M224 256A128 128 0 1 0 96 128a128 128 0 0 0 128 128zm89.6 32h-16.7a174.1 174.1 0 0 1-145.8 0h-16.7A115.3 115.3 0 0 0 20 403.3v36c0 14 11.4 25.4 25.4 25.4h225.4a127.8 127.8 0 0 1-12.2-64H96v-13.3c0-18.7 13-35 31.4-38.3A176.3 176.3 0 0 1 224 336a178 178 0 0 1 68.3 12.8c4.2-13.8 11.5-26.3 21.3-36.8z"/></svg>`;
+            const svgCircleCheck = `<svg style="display: inline-block; width: 14px; height: 14px; fill: #16a34a; vertical-align: middle; margin-right: 4px;" viewBox="0 0 512 512"><path d="M256 512A256 256 0 1 0 256 0a256 256 0 1 0 0 512zM369 209L241 337c-9.4 9.4-24.6 9.4-33.9 0l-64-64c-9.4-9.4-9.4-24.6 0-33.9s24.6-9.4 33.9 0l47 47L335 175c9.4-9.4 24.6-9.4 33.9 0s9.4 24.6 0 33.9z"/></svg>`;
+            const svgGradCap = `<svg style="display: inline-block; width: 16px; height: 16px; fill: #475569; vertical-align: middle; margin-right: 6px;" viewBox="0 0 640 512"><path d="M624 160L320 0 16 160l304 160 304-160zm-304 256c-13.3 0-24-10.7-24-24v-64l-112-58.7v101.4c0 37.1 27.6 69.1 64.5 73.1 47.9 5.2 95.8 5.2 143.7 0 36.9-4 64.5-36 64.5-73.1V269.3L440 328v64c0 13.3-10.7 24-24 24H320z"/></svg>`;
+
+            let htmlContent = `
+            <div style="width: 800px; height: 1040px; padding: 50px; background-color: #ffffff; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; border: 16px double #1e3a8a; position: relative; font-family: 'Noto Sans KR', sans-serif; color: #1e293b;">
+                <div style="position: absolute; top: 30px; right: 40px; opacity: 0.08; pointer-events: none;">
+                    ${svgFileMedical}
+                </div>
+                
+                <div style="text-align: center; margin-top: 10px;">
+                    <h2 style="font-size: 34px; font-weight: 900; color: #1e3a8a; margin: 0; letter-spacing: -0.02em;">SOAP 의무기록 검열 교육 이수증</h2>
+                    <p style="font-size: 13px; color: #64748b; font-weight: 600; margin: 5px 0 0 0; text-transform: uppercase;">Certificate of Clinical SOAP Charting Auditor Program</p>
+                </div>
+
+                <div style="margin: 20px 0; font-size: 15px; line-height: 1.7; color: #334155; text-align: center; padding: 0 10px;">
+                    위 간호사는 원내 의무기록 정확성 향상을 위한 전문 임상 SOAP 기록 교육 및 검열 감사 훈련을 성실히 이수하였으며, 뛰어난 검열 관찰 역량으로 환자 안전과 방어적 의무기록 표준에 도달하였기에 본 이수증을 수여합니다.
+                </div>
+
+                <!-- 이수 요약 스펙 테이블 -->
+                <div style="border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; margin-top: 10px;">
+                    <table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 12px; line-height: 1.5;">
+                        <tr style="background-color: #f8fafc; border-bottom: 1px solid #e2e8f0;">
+                            <th style="padding: 10px 14px; font-weight: bold; color: #1e293b; width: 25%; border-right: 1px solid #e2e8f0;">이름</th>
+                            <td style="padding: 10px 14px; color: #1e3a8a; font-weight: bold; font-size: 14px; border-right: 1px solid #e2e8f0;">${name}</td>
+                            <th style="padding: 10px 14px; font-weight: bold; color: #1e293b; width: 25%; border-right: 1px solid #e2e8f0;">닉네임</th>
+                            <td style="padding: 10px 14px; color: #475569; font-weight: bold; font-size: 13px;">${name} Audit Pro</td>
+                        </tr>
+                        <tr style="border-bottom: 1px solid #e2e8f0;">
+                            <th style="padding: 10px 14px; font-weight: bold; color: #1e293b; border-right: 1px solid #e2e8f0;">수료일</th>
+                            <td style="padding: 10px 14px; color: #475569; border-right: 1px solid #e2e8f0;">${date}</td>
+                            <th style="padding: 10px 14px; font-weight: bold; color: #1e293b; border-right: 1px solid #e2e8f0;">총 시도 횟수</th>
+                            <td style="padding: 10px 14px; color: #475569; font-weight: bold;">${attempts} 회</td>
+                        </tr>
+                        <tr style="border-bottom: 1px solid #e2e8f0; background-color: #f8fafc;">
+                            <th style="padding: 10px 14px; font-weight: bold; color: #1e293b; border-right: 1px solid #e2e8f0;">총점 (Stages 1~3)</th>
+                            <td style="padding: 10px 14px; color: #0284c7; font-weight: bold; border-right: 1px solid #e2e8f0;">${totalScore} / 25 점</td>
+                            <th style="padding: 10px 14px; font-weight: bold; color: #1e293b; border-right: 1px solid #e2e8f0;">최종 수료 여부</th>
+                            <td style="padding: 10px 14px; font-weight: bold; color: ${isAllOvercome ? '#16a34a' : '#dc2626'};">${finalPassStatus}</td>
+                        </tr>
+                        <tr style="border-bottom: 1px solid #e2e8f0;">
+                            <th style="padding: 10px 14px; font-weight: bold; color: #1e293b; border-right: 1px solid #e2e8f0;">Stage 1 정답률</th>
+                            <td style="padding: 10px 14px; color: #475569; border-right: 1px solid #e2e8f0;">${s1Rate}%</td>
+                            <th style="padding: 10px 14px; font-weight: bold; color: #1e293b; border-right: 1px solid #e2e8f0;">Stage 4 결과 (극복)</th>
+                            <td style="padding: 10px 14px; color: #0284c7; font-weight: bold;">${stage4PassedCount} / ${stage4Total} (PASS)</td>
+                        </tr>
+                        <tr style="background-color: #f8fafc;">
+                            <th style="padding: 10px 14px; font-weight: bold; color: #1e293b; border-right: 1px solid #e2e8f0;">Stage 2 정답률</th>
+                            <td style="padding: 10px 14px; color: #475569; border-right: 1px solid #e2e8f0;">${s2Rate}%</td>
+                            <th style="padding: 10px 14px; font-weight: bold; color: #1e293b; border-right: 1px solid #e2e8f0;">Stage 3 정답률</th>
+                            <td style="padding: 10px 14px; color: #475569;">${s3Rate}%</td>
+                        </tr>
+                    </table>
+                </div>
+
+                <!-- 수료 완료 성명 도장 -->
+                <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; margin-top: auto; margin-bottom: 10px;">
+                    <div style="font-weight: 800; font-size: 16px; color: #1e3a8a; letter-spacing: 0.1em; margin-bottom: 12px;">대한임상기록검열관협회 교육본부</div>
+                    <div style="width: 70px; height: 70px; border-radius: 50%; border: 4px solid #b91c1c; display: flex; align-items: center; justify-content: center; color: #b91c1c; font-weight: 900; transform: rotate(-8deg);">
+                        <span style="font-size: 12px; text-align: center; line-height: 1.2;">이수<br>검인</span>
+                    </div>
+                </div>
+            </div>
+            `;
+
+            if (certWrongList.length > 0) {
+                const chunks = [];
+                for (let i = 0; i < certWrongList.length; i += 2) {
+                    chunks.push(certWrongList.slice(i, i + 2));
+                }
+
+                chunks.forEach((chunk, pageIndex) => {
+                    htmlContent += `
+                    <!-- 복습 리포트 페이지 ${pageIndex + 1} -->
+                    <div style="width: 800px; height: 1040px; padding: 40px; background-color: #ffffff; box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-start; gap: 24px; border: 4px solid #e2e8f0; position: relative; font-family: 'Noto Sans KR', sans-serif; color: #1e293b;">
+                        
+                        <!-- 페이지 상단 헤더 정보 바 -->
+                        <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #1e3a8a; padding-bottom: 8px; margin-bottom: 4px;">
+                            <span style="font-size: 16px; font-weight: 900; color: #1e3a8a; display: flex; align-items: center;">${svgChartLine} 오답 감사 분석 보고서 [Page ${pageIndex + 1}]</span>
+                            <span style="font-size: 11px; font-weight: bold; color: #475569; background-color: #f1f5f9; padding: 4px 8px; border-radius: 4px;">${outcomeMessage}</span>
+                        </div>
+
+                        <div style="display: flex; flex-direction: column; gap: 20px; flex-grow: 1;">
+                    `;
+
+                    chunk.forEach((wItem, cardIndex) => {
+                        let qObj = null;
+                        if (wItem.stage === 1) qObj = questionBank.stage1.find(q => q.id === wItem.id);
+                        if (wItem.stage === 2) qObj = questionBank.stage2.find(q => q.id === wItem.id);
+                        if (wItem.stage === 3) qObj = questionBank.stage3.find(q => q.id === wItem.id);
+
+                        if (qObj) {
+                            const isPassed = wItem.stage4Passed;
+                            const formattedS = qObj.S || '';
+                            const formattedO = qObj.O ? qObj.O.replace(/\n/g, '<br>') : '';
+                            const formattedA = qObj.A || '';
+                            const formattedP = qObj.P ? qObj.P.replace(/\n/g, '<br>') : '';
+                            
+                            const realAnswer = Array.isArray(qObj.answer) ? qObj.answer.join(', ') : qObj.answer;
+                            const userChoice = wItem.userChoice || "기록 보류 판정";
+                            const explainText = qObj.explain || qObj.explanation || "설명이 누락되었습니다.";
+
+                            htmlContent += `
+                            <!-- 개별 문제 복습 카드 -->
+                            <div style="border: 1px solid #cbd5e1; border-radius: 10px; padding: 18px; background-color: #ffffff; box-shadow: 0 2px 4px rgba(0,0,0,0.04); display: flex; flex-direction: column; gap: 10px;">
+                                
+                                <!-- 상단 헤더 한 줄 레이아웃 규격 -->
+                                <div style="display: flex; justify-content: space-between; align-items: center; background-color: #f8fafc; border-bottom: 1px solid #e2e8f0; padding: 8px 12px; border-radius: 6px;">
+                                    <span style="font-size: 13px; font-weight: 900; color: #1e3a8a;">문제 ${pageIndex * 2 + cardIndex + 1} (Stage ${wItem.stage})</span>
+                                    <div style="display: flex; gap: 15px; font-size: 11px; font-weight: 700; align-items: center;">
+                                        <span style="color: #2563eb; display: flex; align-items: center;">${svgUserPen}선택: ${userChoice}</span>
+                                        <span style="color: #16a34a; display: flex; align-items: center;">${svgCircleCheck}정답: ${realAnswer}</span>
+                                        <span style="color: ${isPassed ? '#10b981' : '#ef4444'}; font-weight: 900;">
+                                            ${isPassed ? '🟢 PASS' : '🔴 FAIL'}
+                                        </span>
+                                    </div>
+                                </div>
+
+                                <!-- [문제 내용] EMR SOAP 원문 출력 -->
+                                <div style="font-size: 11px; line-height: 1.4; color: #334155; background-color: #fafbfc; padding: 10px; border-radius: 6px; border: 1px solid #f1f5f9;">
+                                    <div style="font-weight: bold; color: #475569; margin-bottom: 4px; text-transform: uppercase; font-size: 10px;">[EMR 진료 기록지 및 선택 보기]</div>
+                                    <div style="display: flex; flex-direction: column; gap: 2px;">
+                                        <div><strong>S:</strong> ${formattedS}</div>
+                                        <div><strong>O:</strong> ${formattedO}</div>
+                                        <div><strong>A:</strong> ${formattedA}</div>
+                                        <div><strong>P:</strong> ${formattedP}</div>
+                                    </div>
+                                </div>
+
+                                <!-- [검열관 분석 및 수정 가이드] 요약 3~5줄 출력 -->
+                                <div style="background-color: #f1f5f9; border-left: 4px solid #64748b; padding: 10px 14px; border-radius: 0 6px 6px 0; font-size: 11px; line-height: 1.5; color: #334155;">
+                                    <strong style="display: flex; align-items: center; color: #475569; margin-bottom: 4px; font-size: 11px;">${svgGradCap} 검열관 분석 및 수정 가이드</strong>
+                                    <div style="margin-bottom: 4px;">
+                                        <strong>• 오류 유형 & 요지:</strong> ${explainText}
+                                    </div>
+                                    ${qObj.correct ? `
+                                    <div style="padding-top: 4px; border-top: 1px dashed #cbd5e1; color: #15803d; font-style: italic;">
+                                        <strong>• 올바른 모범 기록:</strong> ${qObj.correct.replace(/\n/g, ' ')}
+                                    </div>
+                                    ` : ''}
+                                </div>
+
+                            </div>
+                            `;
+                        }
+                    });
+
+                    htmlContent += `
+                        </div>
+                        <div style="text-align: right; font-size: 10px; color: #94a3b8; margin-top: auto;">
+                            나는 SOAP 검열관이다 시뮬레이터 수료 보고서
+                        </div>
+                    </div>
+                    `;
+                });
+            }
+            return htmlContent;
+        }
+
+        function renderAndDownloadCertData(cert) {
+            const target = document.getElementById("capture-certificate-target");
+            target.innerHTML = buildCertificateHTML(
+                player.name,
+                cert.scores,
+                cert.wrongList,
+                cert.attempts,
+                cert.date,
+                cert.gradeTitle
+            );
+
+            showModal("이수증 이미지 빌드 중", "고해상도 다운로드용 데이터가 정성적으로 빌드되고 있습니다. 잠시만 대기하십시오.", "bg-cyan-600", "fa-spinner animate-spin");
+
+            setTimeout(() => {
+                html2canvas(target, {
+                    scale: 2,
+                    useCORS: true,
+                    backgroundColor: "#ffffff",
+                    logging: false
+                }).then(canvas => {
+                    closeModal();
+                    
+                    const imgData = canvas.toDataURL("image/png");
+                    const link = document.createElement("a");
+                    link.href = imgData;
+                    link.download = `SOAP_이수증_및_리포트_${player.name}_${cert.date}.png`;
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                    
+                    showModal("다운로드 완료", "이수증 및 오답 리포트가 성공적으로 다운로드 폴더에 보관되었습니다.", "bg-emerald-600", "fa-file-circle-check");
+                }).catch(err => {
+                    closeModal();
+                    console.error(err);
+                    showModal("다운로드 실패", "이미지 인쇄 변환 중 기술적 장애가 발생했습니다.", "bg-rose-600", "fa-triangle-exclamation");
+                });
+            }, 500);
+        }
+
+        function downloadCertificate() {
+            const today = new Date();
+            const certDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+            
+            const totalScore = player.scores.stage1 + player.scores.stage2 + player.scores.stage3;
+            let finalGrade = "재교육 필요";
+            if (totalScore >= 23) finalGrade = "수석 SOAP 검열관";
+            else if (totalScore >= 20) finalGrade = "SOAP 검열관";
+            else if (totalScore >= 17) finalGrade = "견습 검열관";
+
+            const tempCert = {
+                scores: player.scores,
+                wrongList: wrongList,
+                attempts: player.attempts,
+                date: certDate,
+                gradeTitle: finalGrade
+            };
+            
+            renderAndDownloadCertData(tempCert);
+        }
+
+        // ------------------------------------------
+        // [STREAMING_CHUNK: History Modal Management]
+        // ------------------------------------------
+        function openHistoryModal() {
+            const m = document.getElementById("history-modal");
+            if (!m) return;
+
+            const list = document.getElementById("history-list");
+            list.innerHTML = "";
+
+            if (!player.name || player.name === "미정") {
+                list.innerHTML = `<p class="text-slate-500 text-xs text-center py-8">로그인 정보가 존재하지 않습니다.</p>`;
+                m.classList.remove("hidden");
+                return;
+            }
+
+            const db = getDatabase();
+            const userRecord = db[player.name];
+            if (!userRecord || !userRecord.certs || userRecord.certs.length === 0) {
+                list.innerHTML = `
+                    <div class="text-center py-12 space-y-2 text-slate-500">
+                        <i class="fa-solid fa-file-excel text-2xl text-slate-600"></i>
+                        <p class="text-xs">아직 보관된 이수증 내역이 없습니다.</p>
+                        <p class="text-[10px] text-slate-600">시뮬레이션을 완료하여 면허증을 획득하십시오.</p>
+                    </div>
+                `;
+                m.classList.remove("hidden");
+                return;
+            }
+
+            userRecord.certs.forEach((cert, idx) => {
+                const totalScore = cert.scores.stage1 + cert.scores.stage2 + cert.scores.stage3;
+                const statusColor = cert.stage4Status === "PASS" ? "text-emerald-400" : "text-rose-400";
+                
+                const item = document.createElement("div");
+                item.className = "p-3 bg-slate-950 border border-slate-800 rounded-xl flex items-center justify-between hover:border-blue-500 transition cursor-pointer";
+                item.onclick = () => {
+                    closeHistoryModal();
+                    renderAndDownloadCertData(cert);
+                };
+
+                item.innerHTML = `
+                    <div class="space-y-1">
+                        <div class="flex items-center gap-2">
+                            <span class="text-xs font-black text-slate-200">${cert.gradeTitle} (${idx+1}회차)</span>
+                            <span class="text-[9px] bg-slate-900 border border-slate-800 px-1.5 py-0.2 rounded text-slate-400">${cert.date}</span>
+                        </div>
+                        <div class="text-[10px] text-slate-400">
+                            총점: <span class="text-cyan-400 font-bold">${totalScore}점</span> | 
+                            Attempts: <span class="text-slate-300 font-semibold">${cert.attempts}회</span> | 
+                            재시험 결과: <span class="font-bold ${statusColor}">${cert.stage4Status}</span>
+                        </div>
+                    </div>
+                    <button class="px-2 py-1.5 bg-blue-600/10 hover:bg-blue-600/20 text-blue-400 border border-blue-600/20 rounded-md text-[10px] font-bold flex items-center gap-1">
+                        <i class="fa-solid fa-file-arrow-down"></i> 보기 및 다운로드
+                    </button>
+                `;
+                list.appendChild(item);
+            });
+
+            m.classList.remove("hidden");
+        }
+
+        function closeHistoryModal() {
+            document.getElementById("history-modal").classList.add("hidden");
+        }
+
+        function showModal(title, desc, bgClass, iconClass) {
+            const m = document.getElementById("custom-modal");
+            document.getElementById("modal-title").textContent = title;
+            document.getElementById("modal-desc").textContent = desc;
+
+            const iconBg = document.getElementById("modal-icon-bg");
+            iconBg.className = `w-14 h-14 rounded-full flex items-center justify-center mx-auto text-2xl ${bgClass} text-white shadow-lg`;
+            
+            const icon = document.getElementById("modal-icon");
+            icon.className = `fa-solid ${iconClass}`;
+
+            m.classList.remove("hidden");
+        }
+
+        function closeModal() {
+            document.getElementById("custom-modal").classList.add("hidden");
+        }
+
+        function resetGame() {
+            // 현재 로그인 정보를 보존한 채로 첫 시작 화면이 아닌 Stage 1으로 리셋
+            player.currentStage = 1;
+            player.currentQuestionIndex = 0;
+            player.scores = { stage1: 0, stage2: 0, stage3: 0, stage4: 0 };
+            wrongList = [];
+            selectedChecks = [];
+
+            document.getElementById("screen-result").classList.add("hidden");
+            document.getElementById("screen-game").classList.remove("hidden");
+            
+            const wrongDisplay = document.getElementById("wrong-count-display");
+            if (wrongDisplay) wrongDisplay.textContent = "0";
+            
+            updateLiveScores();
+            syncUserData();
+            loadStage(1);
+        }
+    </script>
+</body>
+</html>
